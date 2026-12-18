@@ -557,7 +557,7 @@ static struct Run {
     s16 mb[UP_N]; u8 starsAt[UP_N];
     int cdB, cdM, cdN, cdC, cdR, cdMine, cdW, cdCryo, cdVort, cdDisc, novaT, novaR, orbA, spawn;
     int warn, bossKills, bossesSpawned, shake;
-    int boss_kind, boss_t, boss_ph; s32 boss_maxhp;
+    int boss_kind, boss_t, boss_t0, boss_ph; s32 boss_maxhp;   // boss_t0: frame the boss finished flying in (-1 before)
     int streak, bestStreak;
     s32 dmgBy[SRC_N];                            // 8.8 damage dealt by each source
     u8 done[MISSION_N], ndone;
@@ -806,7 +806,7 @@ static void spawn_boss(void) {
     R.boss_maxhp = (s32)((260 * 256 * (10 + 9 * (R.bossesSpawned - 1)) / 10) * (s64)hp_scale() >> 8);
     e->on = 1; e->type = E_BOSS; e->gen = (u8)(g + 1); e->s = 32;
     e->x = FP(W / 2 - 16); e->y = FP(-34); e->hp = R.boss_maxhp;
-    R.boss_t = 0; R.bossHit = 0; hud_dirty = 1;
+    R.boss_t = 0; R.boss_t0 = -1; R.bossHit = 0; hud_dirty = 1;
     mus_pos[1] = 0;
 }
 static void spawn_final(void) {
@@ -816,7 +816,7 @@ static void spawn_final(void) {
     R.boss_maxhp = 3000 * R.diff * (R.threat >= 9 ? 3 : 2) / 2;
     e->on = 1; e->type = E_BOSS; e->gen = (u8)(g + 1); e->s = 48;
     e->x = FP(W / 2 - 24); e->y = FP(-50); e->hp = R.boss_maxhp;
-    R.boss_t = 0; R.bossHit = 0; hud_dirty = 1;
+    R.boss_t = 0; R.boss_t0 = -1; R.bossHit = 0; hud_dirty = 1;
     mus_pos[1] = 0;
 }
 static void boss_drone(int x, int y, int k) {
@@ -828,8 +828,8 @@ static void boss_drone(int x, int y, int k) {
 static void update_boss(Enemy *e) {
     int t = ++R.boss_t;
     if (R.boss_kind == K_DREAD) {
-        if (e->y < FP(10)) { e->y += 102; return; }
-        e->x = FP(W / 2 - 24) + isin((t * 70) >> 8) * 90;
+        if (R.boss_t0 < 0) { if (e->y < FP(10)) { e->y += 102; return; } R.boss_t0 = t; }
+        e->x = FP(W / 2 - 24) + isin(((t - R.boss_t0) * 70) >> 8) * 90;
         s32 f = e->hp * 100 / R.boss_maxhp;
         int ph = f > 66 ? 1 : f > 33 ? 2 : 3;
         if (ph != R.boss_ph) { R.boss_ph = ph; R.shake = 16; e->flash = 12; sfx_warn(); hud_dirty = 1; }
@@ -849,10 +849,11 @@ static void update_boss(Enemy *e) {
         if (ph >= 2 && t % (ph == 3 ? 180 : 240) == 0) { spawn_enemy(E_DART); spawn_enemy(E_DART); }
         return;
     }
-    if (e->y < FP(18)) { e->y += 128; return; }
-    int rage = e->hp < R.boss_maxhp / 2;
+    // sway is timed from arrival, so the boss starts it from the centre instead of jumping sideways
+    if (R.boss_t0 < 0) { if (e->y < FP(18)) { e->y += 128; return; } R.boss_t0 = t; }
+    int mt = t - R.boss_t0, rage = e->hp < R.boss_maxhp / 2;
     if (R.boss_kind == K_MOTHER) {
-        e->x = FP(W / 2 - 16) + isin((t * 95) >> 8) * 86;
+        e->x = FP(W / 2 - 16) + isin((mt * 95) >> 8) * 86;
         int x = ecx(e), y = ecy(e) + 6;
         if (t % (rage ? 70 : 100) == 0) {
             int n = rage ? 14 : 10, a0 = (t * 348) >> 8;
@@ -860,8 +861,8 @@ static void update_boss(Enemy *e) {
         }
         if (t % (rage ? 40 : 60) == 0) { static const s8 S3[3] = { -9, 0, 9 }; aimed_shot(x, y, 435, S3, 3); }
     } else {   // Hive Queen: sways, sprays a rotating spiral, and births drones
-        e->x = FP(W / 2 - 16) + isin((t * 116) >> 8) * 86;
-        e->y = FP(18) + isin((t * 232) >> 8) * 8;
+        e->x = FP(W / 2 - 16) + isin((mt * 116) >> 8) * 86;
+        e->y = FP(18) + isin((mt * 232) >> 8) * 8;
         int x = ecx(e), y = ecy(e) + 6;
         if (t % 210 < 120 && t % 6 == 0) {
             int arms = rage ? 3 : 2, a = (t * 939) >> 8;
