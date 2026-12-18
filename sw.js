@@ -1,7 +1,7 @@
 // Cache-first service worker so Stardrift works offline once installed.
 // GitHub Pages shares one origin across a user's sites, so only Stardrift's own caches are ever deleted.
-const CACHE = 'stardrift-v38';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
+const CACHE = 'stardrift-v39';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fonts/silkscreen-latin.woff2',
   './music/flight-deck-protocol.mp3', './music/sector-seven-breach.mp3', './music/hyper-drive-engagement.mp3',
   './music/vector-escape.mp3', './music/iron-orbit-clash.mp3'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
