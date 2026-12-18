@@ -441,9 +441,23 @@ const clock = s => pad(s / 60, 2) + ':' + pad(s % 60, 2);
 
 // ------------------------------------------------------------ audio
 let ac = null;
+// iOS puts the context in 'interrupted' (or 'suspended') when a notification, call or Siri takes the
+// audio, and doesn't always resume it, so keep asking whenever the page is visible.
+function resumeAudio() {
+  if (ac && ac.state !== 'running' && ac.state !== 'closed' && !document.hidden) ac.resume().catch(() => {});
+}
+let resumeTick = 0;
+for (const ev of ['focus', 'pageshow']) window.addEventListener(ev, () => { resumeAudio(); startMusic(); });
 function unlockAudio() {
   if (!ac) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; }
-  if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+  if (ac && !ac.onstatechange) {
+    let was = ac.state;
+    ac.onstatechange = () => {   // back from an interruption: restart the track from where it was, in case iOS dropped it
+      if (ac.state === 'running' && was !== 'running' && src) { stopSrc(); startMusic(); }
+      was = ac.state;
+    };
+  }
+  resumeAudio();
   startMusic();   // browsers only let audio start from a tap or key press
 }
 
@@ -521,6 +535,7 @@ function musicNewRun() {   // each run starts the next run track from the top
   trackPos[TRACKS.boss[0].file] = 0;
 }
 function updateMusic() {   // each frame: fade between tracks and ease toward the set volume
+  if (ac && ac.state !== 'running' && ++resumeTick % 30 === 0) resumeAudio();   // twice a second after an interruption
   if (!musicGain) return;
   if (!settings.music) { stopSrc(); return; }
   const want = wantedTrack();
@@ -533,7 +548,7 @@ function updateMusic() {   // each frame: fade between tracks and ease toward th
     * (state === 'pause' || state === 'confirm' || (state === 'settings' && setFrom === 'pause') ? .35 : 1);
   musicGain.gain.value += (vol - musicGain.gain.value) * .15;
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopSrc(); else startMusic(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopSrc(); else { resumeAudio(); startMusic(); } });
 // Any finished tap, click or key press anywhere on the page can unlock sound
 for (const ev of ['touchend', 'click', 'keyup']) document.addEventListener(ev, () => unlockAudio(), { passive: true });
 function tone(f0, f1, dur, type = 'square', vol = .04) {
