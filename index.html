@@ -1,0 +1,3106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Stardrift: Rogue Run</title>
+<meta name="claude:search" content="A pixel-art space roguelike shooter you play in the browser. Drag anywhere to steer a small ship while its weapons fire automatically at falling asteroids and chasing drones, collect gems to level up, and pick one of three random upgrades each level. Survivor-style arcade game in the spirit of Vampire Survivors, set against a scrolling starfield.">
+<meta name="theme-color" content="#05030f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stardrift">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#05030f;--ink:#e8ecff;--dim:#7d88b8;--accent:#ffd84a;--edge:#2a3466}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;overscroll-behavior:none}
+body{font:16px/1.5 "Silkscreen",ui-monospace,monospace;display:flex;flex-direction:column;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+ background:radial-gradient(120% 80% at 50% 0%,#141c4a 0%,#05030f 60%) fixed;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{flex:1;position:relative;touch-action:none;overflow:hidden}
+#game{outline:none;position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#05030f}
+</style>
+<main id="stage"><canvas id="game" width="320" height="240" tabindex="0" aria-label="Stardrift game"></canvas></main>
+
+<script>
+{
+let W = 320, H = 240;
+const STEP = 1000 / 60, SHORT = 240;
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const stage = document.getElementById('stage');
+ctx.imageSmoothingEnabled = false;
+
+// ------------------------------------------------------------ art
+const P0 = ['#000','#4a4f63','#9aa3b8','#f4f6ff','#56d8ff','#ff8a2a','#ffe066','#ff3b3b','#5a3a22','#8a5a36','#b88658','#2a8cff','#a01830','#ff7090'];
+const P1 = P0.slice(); P1[8] = '#2a3040'; P1[9] = '#4a5670'; P1[10] = '#7a8aa8';
+const PW = P0.map(() => '#ffffff');
+const PG = P0.slice(); PG[4] = '#ffe066'; PG[11] = '#ff8a2a';
+const ART = {
+ship:`
+.......33.......
+......3443......
+......3443......
+.....234432.....
+.....223322.....
+....22222222....
+...2122332212...
+..212223322212..
+.21222222222212.
+2122.222222.2212
+212..222222..212
+22...121121...22
+.....1.11.1.....
+.....55..55.....
+.....65..56.....
+......6..6......`,
+rock:`
+.....99999......
+...9aaaa999.....
+..9aaaa99a99....
+.9aa9aa99999988.
+.9aaaa9998999988
+9aa99a999999998.
+9aa9999989999988
+9a999999999a9998
+99999899999a9988
+9999998899999988
+.99999999998998.
+.9988999999998..
+..998899999988..
+...999899988....
+.....9888888....
+................`,
+drone:`
+................
+......1111......
+....11222211....
+...1222cc2221...
+..122cc77cc221..
+..12c776677c21..
+.12c77633677c21.
+.12c76333367c21.
+.12c76333367c21.
+.12c77633677c21.
+..12c776677c21..
+..122cc77cc221..
+...1222cc2221...
+....11222211....
+......1111......
+................`,
+boom:`
+.......7........
+...7...6...7....
+....7.666.7.....
+.....66566......
+..7.6655566.7...
+...665533566....
+7.66553335566.7.
+.6655333335566..
+..66553335566...
+...665533566....
+..7.6655566.7...
+.....66566......
+....7.666.7.....
+...7...6...7....
+.......7........
+................`,
+bullet:`
+...66...
+..6336..
+..6336..
+..6336..
+...66...
+...55...
+...55...
+........`,
+missile:`
+...33...
+..3dd3..
+..2dd2..
+..2222..
+..2112..
+...55...
+..5665..
+...66...`,
+orb:`
+..4444..
+.433334.
+43333334
+43333334
+43333334
+43333334
+.433334.
+..4444..`,
+gem:`
+...4....
+..434...
+.43b34..
+4b3bbb4.
+.4bbb4..
+..4b4...
+...4....
+........`,
+spark:`
+........
+...55...
+..5665..
+.566665.
+.566665.
+..5665..
+...55...
+........`,
+crate:`
+................
+..111111111111..
+.12222222222221.
+.12111111111121.
+.12133333333121.
+.12131111113121.
+.12131444413121.
+.12222244222221.
+.12222244222221.
+.12131444413121.
+.12131111113121.
+.12133333333121.
+.12111111111121.
+.12222222222221.
+..111111111111..
+................`,
+scrap:`
+........
+..2..2..
+.252252.
+..2552..
+..2552..
+.252252.
+..2..2..
+........`,
+ebullet:`
+........
+...77...
+..7dd7..
+.7d33d7.
+.7d33d7.
+..7dd7..
+...77...
+........`,
+shard:`
+........
+..99a...
+.9aa99..
+.9a9988.
+.99998..
+..988...
+........
+........`,
+mine:`
+...11...
+.112211.
+.127721.
+12733721
+12733721
+.127721.
+.112211.
+...11...`,
+wing:`
+...33...
+...44...
+..2442..
+.222222.
+21222212
+2.2112.2
+...55...
+........`,
+relic:`
+...44...
+..4444..
+.443344.
+44333344
+.443344.
+..4444..
+...44...
+........`,
+zap:`
+....66..
+...66...
+..66....
+.666666.
+....66..
+...66...
+..66....
+.6......`,
+laser:`
+...44...
+..4334..
+..4334..
+..4334..
+..4334..
+..4334..
+..4334..
+...44...`};
+function sprite(name, pal, flip = 0) {
+  const rows = ART[name].trim().split('\n'), n = rows.length;
+  const c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d');
+  rows.forEach((r, y) => [...r].forEach((ch, x) => {
+    if (ch === '.') return;
+    g.fillStyle = pal[parseInt(ch, 16)];
+    g.fillRect(flip & 1 ? n - 1 - x : x, flip & 2 ? n - 1 - y : y, 1, 1);
+  }));
+  return c;
+}
+// The mothership is drawn as its left half and mirrored, so it stays symmetrical.
+const BOSS_HALF = [
+'................','..............11','.............122','............1223','...........12234',
+'..........122244','.........1222222','........12222222','...111.122222222','..12221222211111',
+'.1222222221ccccc','12222222221c7777','12211122221c7dd7','12222222221c7d33','12211122221c7d33',
+'12222222221c7777','.1222222221ccccc','..12221222211111','...111.122222222','........12211222',
+'........121..122','........121...12','........1c1....1','........1c1.....','........565.....',
+'.........6......'];
+const HIVE_HALF = [
+'................','..........999999','........99aaaaaa','.......9aa8aa8aa','......9a8a88a88a',
+'.....9aa8aa8aa8a','....9a88a88a88a8','....9aa8aa8aa8aa','...9a88a88a8dddd','...9aa8aa8adcccc',
+'..9a88a88adc7777','..9aa8aa8dc77766','..9a88a88dc77666','..9aa8aa8dc77766','..9a88a88adc7777',
+'...9aa8aa8adcccc','...9a88a88a8dddd','....9aa8aa8aa8aa','....9a88a88a88a8','.....9aa8aa8aa8a',
+'......99a88a88a8','.......9.9aa8aa9','......9...9..9.9','.....9....9...9.','....6.....9...9.',
+'..........6...6.'];
+const DART_HALF = ['........','11......','121.....','1221....','.1221..1','.12221.1','..12221c','..122217',
+'...12277','...12277','....1277','....1227','.....122','.....122','......12','......12'];
+const TURRET_HALF = ['........','........','...11111','..122222','.1223333','12232222','1223211c','122321c7',
+'122321c7','1223211c','.1222222','..111112','......12','......12','......1c','......77'];
+// Symmetrical sprites are drawn as their left half and mirrored.
+function mirrorSprite(halfRows, pal, size, yoff = 0) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d');
+  halfRows.forEach((half, y) => [...(half + [...half].reverse().join(''))].forEach((ch, x) => {
+    if (ch === '.') return;
+    g.fillStyle = pal[parseInt(ch, 16)]; g.fillRect(x, y + yoff, 1, 1);
+  }));
+  return c;
+}
+const bossSprite = pal => mirrorSprite(BOSS_HALF, pal, 32, 3);
+const PH = P0.slice(); PH[7] = '#c0ff70'; PH[6] = '#ffffff'; PH[12] = '#3a8a30'; PH[13] = '#6ad04a'; PH[8] = '#2a1238'; PH[9] = '#5a2470'; PH[10] = '#8a3aa0';
+const PSp = P0.slice(); PSp[8] = '#3a2050'; PSp[9] = '#6a3a8a'; PSp[10] = '#a070c0';
+const PSh = P0.slice(); PSh[7] = '#56d8ff'; PSh[12] = '#2a5aa0'; PSh[13] = '#bff6ff';
+const PM = P0.slice(); PM[7] = '#5a1a1a'; PM[3] = '#ff3b3b';
+const shipPal = (hull, glow) => { const p = P0.slice(); p[2] = hull; p[4] = glow; return p; };
+// The Dreadnought: final boss, drawn at 2x.
+const DREAD_HALF = [
+'................','.............111','............1222','...........12223','..........122234',
+'.........1222244','....11..12222222','...1221.12222222','..12222122221111','.122222222211ccc',
+'1222112222221c77','1221212222221c76','1221212222221c66','1222112222221c76','.122222222221c77',
+'..1222222222211c','...1222222222221','....122211122222','.....12215122222','.....1221.122211',
+'......121..12215','......1c1..12215','......1c1...1215','......565...1c1.','.......6....1c1.',
+'............565.','.............6..'];
+const PD = P0.slice(); PD[1] = '#2a2e3a'; PD[2] = '#6a7080'; PD[3] = '#ffb070'; PD[4] = '#ff3b3b'; PD[7] = '#ff8a2a'; PD[12] = '#a01830';
+const PE = P0.slice(); PE[7] = '#ffe066'; PE[12] = '#ff8a2a'; PE[13] = '#fff2a0';
+const SP = {
+  ships: [shipPal('#9aa3b8', '#56d8ff'), shipPal('#7ab07a', '#a0ff80'), shipPal('#d0b050', '#ffffff'), shipPal('#7a5a8a', '#ff5a7a')].map(p => sprite('ship', p)),
+  hive: mirrorSprite(HIVE_HALF, PH, 32, 3), hiveW: mirrorSprite(HIVE_HALF, PW, 32, 3),
+  dart: mirrorSprite(DART_HALF, P0, 16), dartW: mirrorSprite(DART_HALF, PW, 16),
+  turret: mirrorSprite(TURRET_HALF, P0, 16), turretW: mirrorSprite(TURRET_HALF, PW, 16),
+  split: [0,1,2,3].map(f => sprite('rock', PSp, f)), shard: sprite('shard', PSp), shardW: sprite('shard', PW),
+  droneS: sprite('drone', PSh), mine: [sprite('mine', P0), sprite('mine', PM)], wing: sprite('wing', P0),
+  zap: sprite('zap', P0), bulletDown: sprite('bullet', P0, 2),
+  boss: bossSprite(P0),
+  dread: mirrorSprite(DREAD_HALF, PD, 32, 2), dreadW: mirrorSprite(DREAD_HALF, PW, 32, 2),
+  cache: [sprite('crate', (() => { const p = P0.slice(); p[2] = '#6a3a8a'; p[3] = '#f0d0ff'; p[4] = '#c070ff'; return p; })()),
+          sprite('crate', (() => { const p = P0.slice(); p[2] = '#8a5aaa'; p[3] = '#ffffff'; p[4] = '#e0a0ff'; return p; })())],
+  relic: ['#ff3b3b','#bff6ff','#ff8a2a','#a070c0','#2a8cff','#ffe066','#b88658','#6ad04a','#ffffff','#56d8ff'].map(c => {
+    const p = P0.slice(); p[4] = c; p[3] = '#ffffff'; return sprite('relic', p); }),
+  power: ['#ff8a2a','#2a8cff','#a070c0','#ff3b3b'].map(c => { const p = P0.slice(); p[3] = c; p[4] = '#ffffff'; return sprite('orb', p); }), bossW: bossSprite(PW), droneE: sprite('drone', PE),
+  crate: [sprite('crate', P0), sprite('crate', PG)], scrap: sprite('scrap', P0),
+  ebullet: sprite('ebullet', P0), laser: sprite('laser', P0),
+  ship: sprite('ship', P0), drone: sprite('drone', P0), droneW: sprite('drone', PW),
+  rock: [0,1,2,3].map(f => sprite('rock', P0, f)), iron: [0,1,2,3].map(f => sprite('rock', P1, f)),
+  rockW: [0,1,2,3].map(f => sprite('rock', PW, f)),
+  boom: [sprite('boom', P0), sprite('boom', P0, 1)], bullet: sprite('bullet', P0), missile: sprite('missile', P0),
+  orb: sprite('orb', P0), gem: sprite('gem', P0), gold: sprite('gem', PG), spark: sprite('spark', P0)
+};
+
+// ------------------------------------------------------------ ship skins
+// 16x16 hulls, nose up. Each character indexes the skin's own palette (1-9 then a-f), '.' is empty.
+const SKIN_ART = [
+  { id: "warden", name: "WARDEN", pal: ["#41586c",  "#617a97",  "#8aa9bc",  "#e1aa34",  "#2b3443",  "#52d7ff",  "#7ef6fc",  "#3b485a",  "#ff8824",  "#fecb3d"],
+    rows: ["................", "....12333321....", "..123222222321..", ".11423244232411.", ".14222511522241.", "..555235532555..", "32.5155225515.23", "6251212112121526", "6211221671221126", "6251212112121526", "32.5121221215.23", "2..1515115151..2", "..121.1..8.121..", "..121......121..", "..999......999..", "...a........a..."] },
+  { id: "spark", name: "SPARK", pal: ["#fefefe",  "#9af7fd",  "#395976",  "#3aa5fe",  "#6a8aab",  "#86f3fe",  "#fdd449",  "#7ba7ca",  "#6497c3",  "#a8d5f0",  "#4978a0",  "#5b8eba"],
+    rows: ["......1..1......", "......2..2......", ".....12..21.....", ".....2....2.....", "......2332......", "......2442......", ".....256652.....", "....78566587....", ".....251252.....", "....29944992....", ".7.29a9aa9a92.7.", "..299b9889b992..", ".293.39bb93.3c2.", "23...73..37...32", "......2..2......", "......1..1......"] },
+  { id: "raven", name: "RAVEN", pal: ["#21273a",  "#343e56",  "#5b6f96",  "#ff8826",  "#fed342"],
+    rows: [".......11.......", "......1221......", "...3..1221..3...", "...3.123321.3...", "...4.132231.4...", "..454122221454..", "...3124224213...", "..312152251213..", ".32221422412223.", "3222115225112223", "22..21422412..22", "2..3211221123..2", "...1.121121.1...", "....12211221....", ".....44..44.....", ".....5....5....."] },
+  { id: "bastion", name: "BASTION", pal: ["#1c2538",  "#9bb1c2",  "#6d7e95",  "#445567",  "#fed33d",  "#ff8d23",  "#5bdbfb"],
+    rows: ["....11....11....", "...1231..1321...", "...1331..1331...", "..114411114411..", "..123332233321..", "..135353353531..", "..136363363631..", ".11343433434311.", "1231443443441321", "1331334774331331", "1341333443331431", ".14143333334141.", "..113114411311..", "..1344.11.4431..", "...66......66...", "...55......55..."] },
+  { id: "kestrel", name: "KESTREL", pal: ["#242e45",  "#f2f4ff",  "#2e76d6",  "#c6cee0",  "#134398",  "#9eacc5",  "#7988a3",  "#fb3739",  "#64728c",  "#96a4b9",  "#ff8726",  "#fecc41"],
+    rows: [".......11.......", "......1221......", "......1221......", "......2232......", ".....123321.....", ".....423524.....", ".....425524.....", "....14222241....", "...1446226441...", "..142462264241..", ".14226422462241.", "1422762442672241", "1841.624426.1481", ".....9644a9.....", "......b..b......", "......c..c......"] },
+  { id: "hollow", name: "HOLLOW", pal: ["#1c163a",  "#332467",  "#8e3ef4",  "#4fd7fd",  "#8014bd",  "#a32ce8",  "#8621cf",  "#c736f3",  "#ea5af9",  "#319bfc",  "#e8fcfe",  "#98f4fb"],
+    rows: ["...1........1...", "..121......121..", "..123......321..", "..123......321..", "..123......321..", ".1223......3221.", ".1223......3221.", "4123...56...3214", "4123..7897..3214", "4123...76...3214", "44123......32144", "4..234....432..4", "...23a4..4a32...", "...1222222221...", "...3b......b3...", "....c......c...."] },
+  { id: "scrapper", name: "SCRAPPER", pal: ["#3d231b",  "#a3adc3",  "#646c80",  "#8f98a9",  "#fed756",  "#ff8929",  "#9e5536",  "#bf6b45",  "#633824"],
+    rows: [".....1..........", ".....21.........", ".....31...111...", ".....31..14451..", "...1671..13431..", "..16898111431...", "..18797978911...", "..1789797766341.", ".1477993344341..", "1874793799771...", "1779679379687911", "177993799697791.", "17.1779377911.71", "1...19779991...1", ".....1661.......", "......5........."] },
+  { id: "excavator", name: "EXCAVATOR", pal: ["#2b2d30",  "#fedf66",  "#747e8c",  "#f2b835",  "#fe8a29",  "#c89423",  "#3a3f4f",  "#8f9bad",  "#596476",  "#aa7825",  "#6a7585",  "#4b5465",  "#bc8821"],
+    rows: ["..1..........1..", ".123..1111..321.", ".1413.1551.3141.", ".14143.55.34141.", ".14614111141641.", "..146111111641..", "7.144446644441.7", "8914aaaaaaaa4198", "3714633668364173", "b9146cc66cc64193", "441466d66d664144", "6414673883764146", "..144444444441..", "...1799779971...", "..1b1.3113.131..", "...5..5..5..5..."] },
+  { id: "prism", name: "PRISM", pal: ["#3f2676",  "#ecf9fe",  "#9bf7fb",  "#4dd7fe",  "#c79bfc",  "#ab4df7",  "#b0fbfc",  "#5f30b2",  "#c848f0",  "#aa2ed7",  "#d642ec",  "#9d44f0",  "#ba32e2",  "#6639ba",  "#802bc7"],
+    rows: [".......11.......", ".......23.......", "...1..3244..1...", "...2..2564..7...", "...3.135631.4...", "...4513563154...", "1..4686596864..1", "4116866666686114", "64566aabbaa6654c", ".465a24dd24a564.", ".146baaddaab641.", "..14666e866641..", "...1468ff8641...", "....a1....1a....", "....a......a....", "....3......3...."] },
+  { id: "mechanoid", name: "MECHANOID", pal: ["#233841",  "#4c6774",  "#1c2f37",  "#455f6b",  "#6e939b",  "#2b414a",  "#7bfb8b",  "#3ce675"],
+    rows: ["......1221......", ".....345521.....", ".....252252.....", ".2..12522521..2.", "..2.25255252.2..", "...1212222121...", "2..1252552521..2", ".21121222212162.", "...1252112521...", "21.1251781521.12", "..212218812212..", "2...12511521...2", "1...12.22.41...6", ".2..1.6316.1..2.", "....8.8..8.8....", "................"] },
+  { id: "solar", name: "SOLAR SAIL", pal: ["#e3fafe",  "#24385b",  "#f3bc3e",  "#fddb56",  "#4fd8fe",  "#c99620",  "#8af7fe",  "#278bfb"],
+    rows: [".......11.......", ".2.....34.....2.", ".3.....34.....3.", "35....2342....53", "353...6346...353", "3535..6346..5353", "47356.6336.65374", "4745366886635474", "3547468578647453", "3535338558335353", "3535.638836.5353", "353..563365..353", "3...75.34.57...3", "...75..66..57...", "....5..57..5....", "....1......1...."] },
+  { id: "wyrm", name: "WYRM", pal: ["#fdd94e",  "#fd5253",  "#de3637",  "#cd9821",  "#a7182e",  "#e39026",  "#d68b1f",  "#fd8a29"],
+    rows: ["...1........1...", "...11......11...", "....1.2332.1....", "....42533524....", ".....513315.....", ".....353353.....", "....25155152....", "...2335555332...", "..256361163652..", ".26655166155662.", "2365357114535632", "365.33533533.563", "3...53355335...3", "....58855885....", ".....8....8.....", ".....1....1....."] },
+  { id: "biomorph", name: "BIOMORPH", pal: ["#632f87",  "#723b98",  "#592a79",  "#7e42a5",  "#a25acb",  "#26a75e",  "#36dc6f",  "#a1ff5d",  "#3e1a5a",  "#9951c3"],
+    rows: ["..1..........1..", "...2........2...", "...3..3441..3...", "1...43411434...1", ".1..14555543..1.", "..1.15155153.1..", "11.1416776341.11", "..1.34788743.1..", "119.11788713.911", "..1.14677643.1..", "11.1414444141.11", "..1.34144143.1..", ".1..3a411453..1.", "1....353353....1", "......9..9......", "......1..1......"] },
+  { id: "precursor", name: "PRECURSOR", pal: ["#edf8fe",  "#cbe8fd",  "#80bfdb",  "#53d7fe",  "#2a91fc",  "#93f3fd",  "#6976f4",  "#5b67db",  "#3641b9",  "#454fc2",  "#606ee7",  "#a04efe"],
+    rows: ["...1........1...", "...2........2...", "...31......13...", "....3......3....", ".....211112.....", "....21455412....", "1..3145445413..1", "2..3254664523..2", "71.3254664523.17", "82.3945445493.28", "837.39455493.738", "8.a3.932239.39.8", ".8..879339b8..8.", ".....c....c.....", ".....4....4.....", ".....c....c....."] },
+  { id: "ironclad", name: "IRONCLAD", pal: ["#475063",  "#92a4b6",  "#5b687a",  "#2f3542",  "#39404f",  "#e13739",  "#9f1e2a",  "#cb971e",  "#ffd950",  "#ff8a2a"],
+    rows: [".......11.......", "......1221......", ".....132231.....", ".....122221.....", "....13211231....", "....13144131....", "...1333553331...", "...1213333121...", "..611213312116..", ".47131899813175.", ".48133888833184.", ".47133133133174.", "...1221331221...", "...4114554114...", "....a..aa..a....", "....9......9...."] },
+];
+function drawSkin(s) {
+  const c = document.createElement('canvas'); c.width = c.height = 16;
+  const g = c.getContext('2d');
+  s.rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = s.pal[parseInt(ch, 36) - 1]; g.fillRect(x, y, 1, 1); } }));
+  return c;
+}
+// The first four are each ship's own hull; the rest are earned. Any unlocked skin fits any ship.
+const SKINS = [{ id: 'classic', name: 'CLASSIC', ship: 0, spr: SP.ships[0] },
+  ...SKIN_ART.map(s => ({ ...s, ship: { warden: 1, spark: 2, raven: 3 }[s.id], spr: drawSkin(s) }))];
+const SHIP_HULL = ['classic', 'warden', 'spark', 'raven'];
+const SKIN_GOALS = {
+  scrapper:  { desc: 'PLAY 5 RUNS',                 prog: () => [stats.runs, 5] },
+  bastion:   { desc: 'SURVIVE 8 MINUTES IN ONE RUN', prog: () => [Math.floor((best.secs || 0) / 60), 8] },
+  kestrel:   { desc: 'PLAY 20 RUNS',                prog: () => [stats.runs, 20] },
+  hollow:    { desc: 'DEFEAT 25 BOSSES',            prog: () => [stats.bosses || 0, 25] },
+  excavator: { desc: 'DEFEAT 10 BOSSES',            prog: () => [stats.bosses || 0, 10] },
+  prism:     { desc: 'EVOLVE 3 DIFFERENT WEAPONS',  prog: () => [(stats.evos || []).length, 3] },
+  mechanoid: { desc: 'COMPLETE 8 MISSIONS',         prog: () => [meta.missions.length, 8] },
+  solar:     { desc: 'FLY 60 MINUTES IN TOTAL',     prog: () => [Math.floor(stats.secs / 60), 60] },
+  wyrm:      { desc: 'REACH A 300 KILL STREAK',     prog: () => [stats.bestStreak || 0, 300] },
+  biomorph:  { desc: 'DESTROY 10000 ENEMIES',       prog: () => [stats.kills, 10000] },
+  precursor: { desc: 'DESTROY THE DREADNOUGHT',     prog: () => [stats.wins || 0, 1] },
+  ironclad:  { desc: 'WIN ON THREAT 3 OR HIGHER',   prog: () => [meta.threatMax >= 4 ? 1 : 0, 1] },
+};
+function skinUnlocked(k) {
+  const s = SKINS[k];
+  if (s.ship !== undefined) return shipUnlocked(s.ship);
+  const [c, n] = SKIN_GOALS[s.id].prog(); return c >= n;
+}
+function shipSkin(i) {   // index into SKINS of the skin a ship wears
+  const k = SKINS.findIndex(s => s.id === (meta.skin || {})[i]);
+  return k >= 0 && skinUnlocked(k) ? k : SKINS.findIndex(s => s.id === SHIP_HULL[i]);
+}
+const shipSprite = i => SKINS[shipSkin(i)].spr;
+const newSkins = () => SKINS.filter((s, k) => skinUnlocked(k) && !(meta.seen || []).includes(s.id));
+const cleanCounts = v => { const o = {}; if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (/^[a-z0-9]{1,12}$/.test(k)) o[k] = Math.min(1e9, Math.max(0, Math.floor(Number(x) || 0))); return o; };
+const cleanDex = v => ({ u: Array.isArray(v && v.u) ? v.u.filter(i => Number.isInteger(i) && i >= 0 && i < 18) : [],
+  r: Array.isArray(v && v.r) ? v.r.filter(i => Number.isInteger(i) && i >= 0 && i < 10) : [] });
+const cleanSkins = v => { const o = {}; if (v && typeof v === 'object') for (let i = 0; i < 4; i++) if (SKINS.some(s => s.id === v[i])) o[i] = v[i]; return o; };
+
+// ------------------------------------------------------------ pixel font
+const F = {A:'01110100011000111111100011000110001',B:'11110100011000111110100011000111110',C:'01110100011000010000100001000101110',
+D:'11110100011000110001100011000111110',E:'11111100001000011110100001000011111',F:'11111100001000011110100001000010000',
+G:'01110100011000010111100011000101111',H:'10001100011000111111100011000110001',I:'01110001000010000100001000010001110',
+J:'00111000100001000010000101001001100',K:'10001100101010011000101001001010001',L:'10000100001000010000100001000011111',
+M:'10001110111010110101100011000110001',N:'10001110011010110011100011000110001',O:'01110100011000110001100011000101110',
+P:'11110100011000111110100001000010000',Q:'01110100011000110001101011001001101',R:'11110100011000111110101001001010001',
+S:'01111100001000001110000010000111110',T:'11111001000010000100001000010000100',U:'10001100011000110001100011000101110',
+V:'10001100011000110001100010101000100',W:'10001100011000110101101011101110001',X:'10001100010101000100010101000110001',
+Y:'10001100010101000100001000010000100',Z:'11111000010001000100010001000011111',0:'01110100011001110101110011000101110',
+1:'00100011000010000100001000010001110',2:'01110100010000100010001000100011111',3:'11110000010000101110000010000111110',
+4:'00010001100101010010111110001000010',5:'11111100001111000001000011000101110',6:'00110010001000011110100011000101110',
+7:'11111000010001000100010000100001000',8:'01110100011000101110100011000101110',9:'01110100011000101111000010001001100',
+':':'00000011000110000000011000110000000','-':'00000000000000011111000000000000000','!':'00100001000010000100001000000000100',
+'>':'01000001000001000001000100010001000','+':'00000001000010011111001000010000000','%':'11001110100001000100010000101110011',
+'/':'00001000100001000100010000100010000','.':'00000000000000000000000000110001100','<':'00010001000100010000010000010000010','?':'01110100010000100010001000000000100','(':'00010001000100001000010000010000010',')':'01000001000001000010000100010001000',',':'00000000000000000000011000010001000'};
+const glyphCache = {};
+function glyph(ch, col) {
+  const k = ch + col; if (glyphCache[k]) return glyphCache[k];
+  const c = document.createElement('canvas'); c.width = 5; c.height = 7;
+  const g = c.getContext('2d'); g.fillStyle = col;
+  const bits = F[ch] || '';
+  for (let i = 0; i < bits.length; i++) if (bits[i] === '1') g.fillRect(i % 5, i / 5 | 0, 1, 1);
+  return glyphCache[k] = c;
+}
+function text(s, x, y, col = '#ffd84a', sc = 1) {
+  s = String(s).toUpperCase();
+  for (let i = 0; i < s.length; i++) if (s[i] !== ' ') ctx.drawImage(glyph(s[i], col), x + i * 6 * sc, y, 5 * sc, 7 * sc);
+}
+const tw = (s, sc = 1) => String(s).length * 6 * sc - sc;
+const ctext = (s, y, col, sc = 1) => text(s, (W - tw(s, sc)) / 2 | 0, y, col, sc);
+const pad = (n, w) => String(Math.max(0, n | 0)).padStart(w, '0');
+const clock = s => pad(s / 60, 2) + ':' + pad(s % 60, 2);
+
+// ------------------------------------------------------------ audio
+let ac = null;
+function unlockAudio() {
+  if (!ac) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; }
+  if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+  startMusic();   // browsers only let audio start from a tap or key press
+}
+
+// ------------------------------------------------------------ music
+// Three playlists: menus, runs (rotates each run, then plays through) and boss fights.
+// Add tracks to a list as they're made.
+const TRACKS = {
+  menu: [{ file: 'music/flight-deck-protocol.mp3', name: 'FLIGHT DECK PROTOCOL' }],
+  run: [{ file: 'music/sector-seven-breach.mp3', name: 'SECTOR SEVEN BREACH' },
+        { file: 'music/hyper-drive-engagement.mp3', name: 'HYPER-DRIVE ENGAGEMENT' },
+        { file: 'music/vector-escape.mp3', name: 'VECTOR ESCAPE' }],
+  boss: [{ file: 'music/iron-orbit-clash.mp3', name: 'IRON ORBIT CLASH' }],
+};
+const MUSIC_VOLS = [0, .25, .5, .75, 1], MUSIC_MIX = .45;
+// One audio element, unlocked by the first tap, switches tracks with a short fade
+// (iPad Safari only reliably plays an element that was started from a tap).
+let bgm = null, bgmGain = null, curTrack = null, runTrack = 0, fade = 1;
+const trackPos = {};   // where each track was, so the run music resumes after a boss
+function startMusic() {
+  if (!settings.music || document.hidden) return;
+  try {
+    if (!bgm) {
+      bgm = new Audio(); bgm.preload = 'auto';
+      bgm.addEventListener('ended', () => {   // run tracks play through, then the next one starts
+        if (TRACKS.run.some(t => t.file === curTrack)) { trackPos[curTrack] = 0; runTrack = (runTrack + 1) % TRACKS.run.length; }
+      });
+    }
+    // Volume goes through Web Audio: iPad Safari ignores an audio element's own volume.
+    if (ac && !bgmGain) { bgmGain = ac.createGain(); bgmGain.gain.value = 0; ac.createMediaElementSource(bgm).connect(bgmGain).connect(ac.destination); }
+    if (!curTrack) loadTrack(wantedTrack());
+    if (bgm.paused) bgm.play().catch(() => {});
+  } catch (e) {}
+}
+function musicMood() {
+  const inRun = ['play', 'levelup', 'pause', 'confirm', 'over', 'victory'].includes(state) || (state === 'settings' && setFrom === 'pause');
+  if (!inRun || !S) return 'menu';
+  if (state !== 'over' && state !== 'victory' && (S.warn || S.en.some(e => e.type === 'boss'))) return 'boss';
+  return 'run';
+}
+function wantedTrack() { const m = musicMood(); return (m === 'run' ? TRACKS.run[runTrack] : TRACKS[m][0]).file; }
+function loadTrack(file) {
+  if (curTrack && bgm.currentTime) trackPos[curTrack] = bgm.currentTime;
+  curTrack = file;
+  bgm.src = file; bgm.loop = !TRACKS.run.some(t => t.file === file);
+  const at = trackPos[file] || 0;
+  if (at) bgm.addEventListener('loadedmetadata', () => { try { bgm.currentTime = at; } catch (e) {} }, { once: true });
+  bgm.play().catch(() => {});
+}
+function musicNewRun() {   // each run starts the next run track from the top
+  runTrack = (runTrack + 1) % TRACKS.run.length; trackPos[TRACKS.run[runTrack].file] = 0;
+  trackPos[TRACKS.boss[0].file] = 0;
+}
+function updateMusic() {   // each frame: fade between tracks and ease toward the set volume
+  if (!bgm) return;
+  if (!settings.music) { if (!bgm.paused) bgm.pause(); return; }
+  const want = wantedTrack();
+  if (want !== curTrack) {   // fade the old track out, then swap
+    fade = Math.max(0, fade - .04);
+    if (fade === 0 || bgm.paused) { if (want === TRACKS.boss[0].file) trackPos[want] = 0; loadTrack(want); }
+  } else fade = Math.min(1, fade + .02);
+  // MUSIC_MIX keeps music under the sound effects; a little quieter again during a run, lower still when paused
+  const vol = MUSIC_MIX * MUSIC_VOLS[settings.music] * fade * (state === 'play' || state === 'levelup' ? .75 : 1)
+    * (state === 'pause' || state === 'confirm' || (state === 'settings' && setFrom === 'pause') ? .35 : 1);
+  if (bgmGain) bgmGain.gain.value += (vol - bgmGain.gain.value) * .15; else bgm.volume = Math.max(0, Math.min(1, vol));
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && bgm) bgm.pause(); });
+// Any finished tap, click or key press anywhere on the page can unlock sound
+for (const ev of ['touchend', 'click', 'keyup']) document.addEventListener(ev, () => unlockAudio(), { passive: true });
+function tone(f0, f1, dur, type = 'square', vol = .04) {
+  if (!ac || !settings.sound) return;
+  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+let noiseBuf = null;
+function noise(dur, vol = .12, lp = 1800) {
+  if (!ac || !settings.sound) return;
+  if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = lp;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  s.connect(f).connect(g).connect(ac.destination); s.start(t); s.stop(t + dur);
+}
+let sfxBudget = 0;
+const sfx = {
+  shot: () => sfxBudget-- > 0 && tone(1400, 500, .07, 'square', .018),
+  boom: () => sfxBudget-- > 0 && noise(.22, .09, 1200),
+  hurt: () => { noise(.4, .2, 900); tone(300, 60, .35, 'sawtooth', .05); },
+  gem: () => sfxBudget-- > 0 && tone(1500, 2200, .06, 'triangle', .04),
+  level: () => { tone(520, 1040, .18, 'square', .04); setTimeout(() => tone(780, 1560, .22, 'square', .04), 90); },
+  nova: () => { noise(.35, .1, 500); tone(200, 50, .3, 'sine', .08); },
+  select: () => tone(900, 900, .05, 'square', .03),
+  bit: () => sfxBudget-- > 0 && tone(700, 1100, .05, 'square', .025),
+  buy: () => { tone(660, 990, .1, 'square', .04); setTimeout(() => tone(990, 1320, .14, 'square', .04), 80); },
+  crate: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, f, .12, 'triangle', .05), i * 70)),
+  warn: () => [0, 400, 800].forEach(d => setTimeout(() => tone(240, 160, .3, 'sawtooth', .05), d)),
+  bossDie: () => { noise(1.2, .25, 700); tone(400, 40, 1, 'sawtooth', .06); },
+  zap: () => sfxBudget-- > 0 && (noise(.08, .05, 4000), tone(2200, 700, .08, 'square', .02)),
+  dash: () => sfxBudget-- > 0 && tone(300, 900, .15, 'sawtooth', .03),
+  lock: () => sfxBudget-- > 0 && tone(1200, 1200, .06, 'square', .03),
+  mission: () => [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => tone(f, f, .14, 'square', .045), i * 90)),
+  denied: () => tone(180, 140, .15, 'square', .04),
+  ult: () => { noise(.5, .15, 2500); [392, 523, 659, 784].forEach((f, i) => setTimeout(() => tone(f, f * 1.5, .2, 'sawtooth', .04), i * 60)); },
+  power: () => [660, 880, 1320].forEach((f, i) => setTimeout(() => tone(f, f, .1, 'triangle', .05), i * 50)),
+  relic: () => [440, 554, 659, 880, 1108].forEach((f, i) => setTimeout(() => tone(f, f, .16, 'triangle', .05), i * 80)),
+  victory: () => [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => setTimeout(() => tone(f, f, .22, 'square', .05), i * 140)),
+};
+
+// ------------------------------------------------------------ save
+// Everything worth keeping lives in one small object, so it can be exported as a file.
+let history = [];   // past runs, newest first
+// Player settings. They belong to this device, so importing a save never changes them.
+let settings = { touch: 'float', stick: 1, sound: true, music: 2, shake: true, numbers: true, pad: 'auto', hand: 'right' };
+let best = { score: 0, secs: 0 }, stats = { runs: 0, kills: 0, secs: 0, bosses: 0, evos: [], bestStreak: 0 }, meta = { scrap: 0, ranks: {}, missions: [], ship: 0, threat: 0, threatMax: 0, skin: {}, seen: ['classic'], mastery: {}, ek: {}, dex: { u: [], r: [] } };
+try {
+  const v = JSON.parse(localStorage.getItem('stardrift.save'));
+  if (v) {
+    best = { ...best, ...v.best }; stats = { ...stats, ...v.stats };
+    if (v.meta) meta = { scrap: Number(v.meta.scrap) || 0, ranks: { ...(v.meta.ranks || {}) },
+      missions: Array.isArray(v.meta.missions) ? v.meta.missions : [], ship: Number(v.meta.ship) || 0,
+      threat: Math.min(10, Math.max(0, Number(v.meta.threat) || 0)), threatMax: Math.min(10, Math.max(0, Number(v.meta.threatMax) || 0)),
+      mastery: cleanCounts(v.meta.mastery), ek: cleanCounts(v.meta.ek), dex: cleanDex(v.meta.dex),
+      skin: cleanSkins(v.meta.skin), seen: Array.isArray(v.meta.seen) ? v.meta.seen.filter(id => SKINS.some(s => s.id === id)) : ['classic'] };
+    if (Array.isArray(v.history)) history = v.history.map(cleanRun).filter(Boolean);
+    if (v.settings && typeof v.settings === 'object') {
+      const t = v.settings;
+      settings = { touch: ['float', 'left', 'right', 'off'].includes(t.touch) ? t.touch : 'float',
+        stick: [0, 1, 2].includes(t.stick) ? t.stick : 1, sound: t.sound !== false, shake: t.shake !== false, numbers: t.numbers !== false,
+        pad: ['auto', 'xbox', 'ps', 'switch'].includes(t.pad) ? t.pad : 'auto',
+        music: [0, 1, 2, 3, 4].includes(t.music) ? t.music : 2,
+        hand: t.hand === 'left' || t.hand === 'right' ? t.hand : t.touch === 'right' ? 'left' : 'right' };
+    }
+  } else { const b = JSON.parse(localStorage.getItem('stardrift.best')); if (b) best = { ...best, ...b }; }
+} catch (e) {}
+const saveData = () => ({ game: 'stardrift', version: 4, saved: new Date().toISOString(), best, stats, meta, history, settings });
+const HISTORY_MAX = 50;
+// Run records come from save files too, so every field is checked before use.
+function cleanRun(r) {
+  if (!r || typeof r !== 'object') return null;
+  const n = (x, max = 1e9) => Math.min(max, Math.max(0, Math.floor(Number(x) || 0)));
+  const at = n(r.at, 4e12); if (!at) return null;
+  const SRC = ['BLASTER','MISSILES','ORBITERS','NOVA','CHAIN ZAP','REAR GUN','MINES','WINGMEN','PLASMA WAKE','CRYO BEAM','VORTEX','RAZOR DISC','RAM','ULTIMATE','RELICS','BOMB'];
+  const dmg = Array.isArray(r.dmg) ? r.dmg.filter(d => Array.isArray(d) && SRC.includes(d[0])).slice(0, 6).map(d => [d[0], n(d[1])]) : [];
+  return { at, ship: n(r.ship, 3), secs: n(r.secs), lv: n(r.lv, 999), score: n(r.score), kills: n(r.kills), bosses: n(r.bosses, 99),
+    streak: n(r.streak), scrap: n(r.scrap), L: Array.from({ length: 18 }, (_, i) => n(Array.isArray(r.L) ? r.L[i] : 0, 5)),
+    evo: Array.from({ length: 12 }, (_, i) => !!(Array.isArray(r.evo) && r.evo[i])), dmg,
+    missions: Array.isArray(r.missions) ? r.missions.filter(id => typeof id === 'string' && /^[a-z0-9]{1,12}$/.test(id)).slice(0, 15) : [],
+    threat: n(r.threat, 10), won: !!r.won, endless: !!r.endless,
+    relics: Array.isArray(r.relics) ? r.relics.map(k => n(k, 9)).filter((k, i, a) => a.indexOf(k) === i).slice(0, 10) : [] };
+}
+const saveBest = () => { try { localStorage.setItem('stardrift.save', JSON.stringify(saveData())); } catch (e) {} };
+
+// ---------------------------------------------------------- export / import
+let toast = null;
+const say = (msg, col = '#ffd84a') => { toast = { msg, col, t: 200 }; };
+function localDate() {
+  const d = new Date(), z = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+async function exportSave() {
+  const json = JSON.stringify(saveData(), null, 2);
+  const name = 'stardrift-save-' + localDate() + '.json';
+  try {
+    const file = new File([json], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Stardrift save' });
+      say('SAVE EXPORTED'); return;
+    }
+  } catch (e) { if (e && e.name === 'AbortError') { say('EXPORT CANCELLED', '#aab4d0'); return; } }
+  try {   // inside the Claude artifact viewer
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (dl) { await dl.save({ filename: name, data: json }); say('SAVE EXPORTED'); return; }
+  } catch (e) { say('EXPORT CANCELLED', '#aab4d0'); return; }
+  try {   // desktop browsers: plain download
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    say('SAVE DOWNLOADED');
+  } catch (e) {
+    try { await navigator.clipboard.writeText(json); say('SAVE COPIED AS TEXT'); } catch (_) { say('EXPORT NOT ALLOWED HERE', '#ff7090'); }
+  }
+}
+const picker = document.createElement('input');
+picker.type = 'file'; picker.accept = '.json,application/json,text/plain'; picker.hidden = true;
+document.body.appendChild(picker);
+picker.addEventListener('change', async () => {
+  const f = picker.files && picker.files[0]; picker.value = '';
+  if (!f) return;
+  try {
+    const v = JSON.parse(await f.text());
+    if (!v || v.game !== 'stardrift' || !v.best) throw new Error('not a save');
+    const n = x => Math.max(0, Math.floor(Number(x) || 0));
+    // Merge by keeping the higher value of each record, so an import never loses progress.
+    best = { score: Math.max(best.score, n(v.best.score)), secs: Math.max(best.secs, n(v.best.secs)) };
+    const st = v.stats || {};
+    stats = { runs: Math.max(stats.runs, n(st.runs)), kills: Math.max(stats.kills, n(st.kills)), secs: Math.max(stats.secs, n(st.secs)),
+      bosses: Math.max(stats.bosses || 0, n(st.bosses)), bestStreak: Math.max(stats.bestStreak || 0, n(st.bestStreak)),
+      evos: [...new Set([...(stats.evos || []), ...(Array.isArray(st.evos) ? st.evos.filter(x => EVOS.some(e => e.name === x)) : [])])] };
+    const vm = v.meta || {}, vr = vm.ranks || {};
+    meta.scrap = Math.max(meta.scrap, n(vm.scrap));
+    for (const m of META) meta.ranks[m.id] = Math.min(m.cost.length, Math.max(rank(m.id), n(vr[m.id])));
+    const vmis = Array.isArray(vm.missions) ? vm.missions.filter(id => MISSIONS.some(m => m.id === id)) : [];
+    meta.missions = [...new Set([...meta.missions, ...vmis])];
+    meta.threatMax = Math.min(10, Math.max(meta.threatMax || 0, n(vm.threatMax)));
+    meta.skin = { ...cleanSkins(vm.skin), ...meta.skin };
+    for (const [key, src] of [['mastery', cleanCounts(vm.mastery)], ['ek', cleanCounts(vm.ek)]])
+      for (const [k, x] of Object.entries(src)) meta[key][k] = Math.max(meta[key][k] || 0, x);
+    const vd = cleanDex(vm.dex);
+    meta.dex = { u: [...new Set([...meta.dex.u, ...vd.u])], r: [...new Set([...meta.dex.r, ...vd.r])] };
+    syncDex();
+    meta.seen = [...new Set([...meta.seen, ...(Array.isArray(vm.seen) ? vm.seen.filter(id => SKINS.some(s => s.id === id)) : [])])];
+    stats.wins = Math.max(stats.wins || 0, n(st.wins));
+    // Run history: combine both lists, one entry per run (keyed by when it ended), newest first.
+    const seen = new Set(history.map(r => r.at));
+    for (const r of (Array.isArray(v.history) ? v.history : []).map(cleanRun)) if (r && !seen.has(r.at)) { history.push(r); seen.add(r.at); }
+    history.sort((a, b) => b.at - a.at); history.length = Math.min(history.length, HISTORY_MAX);
+    saveBest(); say('SAVE IMPORTED');
+  } catch (e) { say('THAT FILE IS NOT A SAVE', '#ff7090'); }
+});
+const importSave = () => { try { picker.click(); } catch (e) { say('IMPORT NOT ALLOWED HERE', '#ff7090'); } };
+// Main menu: START (selection 0) above a 2-column grid of buttons (selections 1-6).
+let titleSel = 0;
+const titleStart = () => { const o = (H - 240) / 2 | 0; return { x: (W - 208) / 2 | 0, y: o + 115, w: 208, h: 17 }; };
+const TITLE_N = 8;
+const titleButtons = () => {
+  const o = (H - 240) / 2 | 0, w = 100, gap = 8, x = (W - (w * 2 + gap)) / 2 | 0, y = o + 197;
+  const [found, all] = dexCount();
+  return [{ x, y: o + 137, w, h: 18, label: 'HANGAR ' + meta.scrap, col: '#ffd84a', act: openHangar },
+    { x: x + w + gap, y: o + 137, w, h: 18, label: 'MISSIONS ' + meta.missions.length + '/' + MISSIONS.length, col: '#6fe3ff', act: openMissions },
+    { x, y: o + 157, w, h: 18, label: 'CODEX ' + found + '/' + all, col: '#c070ff', act: openCodex },
+    { x: x + w + gap, y: o + 157, w, h: 18, label: newSkins().length ? 'NEW SKINS' : 'SKINS', col: newSkins().length ? '#6fe3ff' : '#f4f6ff', act: () => openSkins(shipUnlocked(meta.ship) ? meta.ship : 0, 'title') },
+    { x, y: o + 177, w, h: 18, label: 'RECORDS', col: '#f4f6ff', act: openRecords },
+    { x: x + w + gap, y: o + 177, w, h: 18, label: 'SETTINGS', col: '#f4f6ff', act: openSettings },
+    { x, y, w, h: 18, label: 'EXPORT SAVE', act: exportSave }, { x: x + w + gap, y, w, h: 18, label: 'IMPORT SAVE', act: importSave }];
+};
+
+// ------------------------------------------------------------ input
+const keys = new Set();
+// Which device the player is using right now, so on-screen hints can match it.
+let inputMode = matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', padId = '';
+addEventListener('keydown', e => {
+  unlockAudio(); inputMode = 'kb';
+  if (state === 'splash') { if ([' ', 'enter', 'z', 'j'].includes(e.key.toLowerCase())) { e.preventDefault(); launchGame(); } return; }
+  if (state === 'title' && !e.repeat) { const k = e.key.toLowerCase(); if (k === 'e') { exportSave(); return; } if (k === 'i') { importSave(); return; } if (k === 'h') { openHangar(); return; } if (k === 'm') { openMissions(); return; } if (k === 'r') { openRecords(); return; } if (k === 'o') { openSettings(); return; } if (k === 'c') { openCodex(); return; }
+    if ((k === ' ' || k === 'enter' || k === 'z' || k === 'j') && titleSel >= TITLE_N - 1) { titleButtons()[titleSel - 1].act(); return; } }
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  keys.add(e.key.toLowerCase());
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => { keys.clear(); joy = null; if (state === 'play') pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state === 'play') pauseGame(); saveLive(); } });
+addEventListener('pagehide', () => saveLive());
+
+let joy = null, taps = [];
+// Hide browser chrome where the browser allows it (Safari on iPad, Chrome, desktop).
+// Launch screen: its button is the first tap, which is what browsers need before they allow sound.
+const launchRect = () => { const o = (H - 240) / 2 | 0; return { x: W / 2 - 60 | 0, y: o + 140, w: 120, h: 26 }; };
+function launchGame() { if (state !== 'splash') return; unlockAudio(); state = 'title'; sfx.select(); }
+function goFullscreen() {
+  if (matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
+  const el = document.documentElement, fs = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!fs || document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { const r = fs.call(el); if (r && r.catch) r.catch(() => {}); } catch (_) {}
+}
+// Pause: a visible button in the top-right corner with a larger, forgiving tap area around it
+const pauseHit = p => (settings.hand === 'left' ? p.x < 38 : p.x > W - 38) && p.y < 28;
+function toGame(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+let titleTap = false;
+stage.addEventListener('pointerdown', e => {
+  unlockAudio(); e.preventDefault();
+  inputMode = e.pointerType === 'mouse' ? 'kb' : 'touch';
+  try { window.focus(); cv.focus({ preventScroll: true }); } catch (_) {}
+  const p = toGame(e);
+  if (state === 'splash') return;   // the launch button acts on release
+  titleTap = state === 'title';
+  // Title buttons act on release (iPadOS only allows share sheets and file pickers then).
+  if (titleTap && titleButtons().some(b => inRect(p, b))) return;
+  if (state === 'hangar' && inRect(p, hangarLayout().view)) {   // list: a drag scrolls, a still tap acts on release
+    hangarDrag = { id: e.pointerId, y0: p.y, s0: hangarScroll, moved: false, p };
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+    return;
+  }
+  taps.push(p);
+  if (state === 'play' && !pauseHit(p) && !joy && settings.touch !== 'off' && !inRect(p, ultRect())) {
+    if (settings.touch === 'float') joy = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y };
+    else {   // fixed stick: only touches on its half of the screen steer
+      const b = stickBase();
+      if (settings.touch === 'left' ? p.x < W / 2 : p.x >= W / 2) joy = { id: e.pointerId, x0: b.x, y0: b.y, x: p.x, y: p.y, fixed: true };
+    }
+    if (joy) try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+});
+stage.addEventListener('pointermove', e => {
+  if (joy && e.pointerId === joy.id) { const p = toGame(e); joy.x = p.x; joy.y = p.y; }
+  if (hangarDrag && e.pointerId === hangarDrag.id) {
+    const dy = toGame(e).y - hangarDrag.y0;
+    if (Math.abs(dy) > 4) hangarDrag.moved = true;
+    if (hangarDrag.moved) hangarScroll = hangarDrag.s0 - dy;
+  }
+});
+stage.addEventListener('wheel', e => { if (state === 'hangar') { e.preventDefault(); hangarScroll += e.deltaY * H / cv.getBoundingClientRect().height; } }, { passive: false });
+const endJoy = e => { if (joy && e.pointerId === joy.id) joy = null; };
+stage.addEventListener('pointerup', e => {
+  unlockAudio();   // touch only counts as permission to play sound when the finger lifts
+  endJoy(e);
+  if (state === 'splash') { if (inRect(toGame(e), launchRect())) { launchGame(); goFullscreen(); } return; }
+  if (hangarDrag && e.pointerId === hangarDrag.id) { if (!hangarDrag.moved && state === 'hangar') taps.push(hangarDrag.p); hangarDrag = null; }
+  if (!titleTap) return;
+  titleTap = false;
+  const p = toGame(e), b = state === 'title' && titleButtons().find(b => inRect(p, b));
+  if (b) b.act(); else goFullscreen();
+});
+stage.addEventListener('pointercancel', e => { endJoy(e); hangarDrag = null; });
+
+let btn = {}, prev = {};
+function readInput() {
+  prev = btn;
+  const k = n => n.some(x => keys.has(x));
+  btn = {
+    l: k(['arrowleft','a']), r: k(['arrowright','d']), u: k(['arrowup','w']), d: k(['arrowdown','s']),
+    a: k([' ','enter','z','j']), b: k(['x','k','backspace']), rr: k(['r']), ban: k(['b']), start: k(['escape','p']), ult: k(['q','shift','l']), ax: 0, ay: 0
+  };
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const gp of pads) {
+    if (!gp) continue;
+    const b = i => gp.buttons[i] && gp.buttons[i].pressed;
+    if (Math.abs(gp.axes[0]) > .2) btn.ax = gp.axes[0];
+    if (Math.abs(gp.axes[1]) > .2) btn.ay = gp.axes[1];
+    btn.l ||= b(14); btn.r ||= b(15); btn.u ||= b(12); btn.d ||= b(13);
+    btn.a ||= b(0); btn.b ||= b(1); btn.rr ||= b(2); btn.ban ||= b(4); btn.start ||= b(9); btn.ult ||= b(3) || b(5);
+    if (gp.buttons.some(x => x.pressed) || gp.axes.some(v => Math.abs(v) > .5)) { inputMode = 'pad'; padId = gp.id || ''; }
+  }
+}
+const hit = k => btn[k] && !prev[k];
+// Controller family, picked in Settings or detected from the controller's name.
+function padKind() {
+  if (settings.pad !== 'auto') return settings.pad;
+  const id = padId.toLowerCase();
+  if (/045e|xbox|xinput/.test(id)) return 'xbox';
+  if (/054c|playstation|dualshock|dualsense|sony/.test(id)) return 'ps';
+  if (/057e|nintendo|pro controller|switch|joy-con/.test(id)) return 'switch';
+  return 'xbox';
+}
+const stickR = () => [14, 18, 24][settings.stick];
+const stickBase = () => ({ x: settings.touch === 'right' ? W - 18 - stickR() * 1.4 : 18 + stickR() * 1.4, y: H - 14 - stickR() * 1.4 });
+function moveVector() {
+  let x = btn.ax + (btn.r ? 1 : 0) - (btn.l ? 1 : 0), y = btn.ay + (btn.d ? 1 : 0) - (btn.u ? 1 : 0);
+  if (joy) { const r = stickR(); x += (joy.x - joy.x0) / r; y += (joy.y - joy.y0) / r; }
+  const m = Math.hypot(x, y);
+  return m > 1 ? [x / m, y / m] : [x, y];
+}
+
+// ------------------------------------------------------------ game data
+// Upgrade ids: weapons 0-3, 8-11 and 12-15; passives 4-7 and 16-17.
+const NAMES = ['BLASTER','MISSILES','ORBITERS','NOVA','HULL','THRUSTERS','MAGNET','OVERCLOCK','CHAIN ZAP','REAR GUN','MINES','WINGMEN',
+  'PLASMA WAKE','CRYO BEAM','VORTEX','RAZOR DISC','AMPLIFIER','FUEL CELL'];
+const WEAPONS = [0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15], PASSIVES = [4, 5, 6, 7, 16, 17];
+const MAXL = [5, 5, 5, 5, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+const MAX_WEAPONS = 4;
+const isWeapon = id => WEAPONS.includes(id);
+const DESC = {
+  0: ['AUTO FIRE FORWARD','FASTER FIRE RATE','TWIN SHOT','FASTER FIRE RATE','TRIPLE SPREAD'],
+  1: ['HOMING MISSILE','FASTER RELOAD','TWO MISSILES','HEAVIER WARHEADS','THREE MISSILES'],
+  2: ['ONE SHIELD ORB','TWO ORBS','THREE ORBS','FOUR ORBS','WIDER FASTER ORBS'],
+  3: ['PULSE BLAST NEARBY','BIGGER RADIUS','MORE DAMAGE','FASTER PULSE','MEGA PULSE'],
+  8: ['ZAPS 3 ENEMIES','FASTER ZAPS','ZAPS 4 ENEMIES','HARDER ZAPS','ZAPS 6 ENEMIES'],
+  9: ['COVERS YOUR FLANKS','FASTER FIRE','THREE-WAY SHOTS','HEAVIER SHOTS','FIVE-WAY FAN'],
+  10: ['LOBS PROXIMITY MINES','FASTER LOBS','BIGGER BLAST','HEAVIER BLAST','TWIN MINES'],
+  11: ['ONE WINGMAN','FASTER FIRE','TWO WINGMEN','HEAVIER SHOTS','THREE WINGMEN'],
+  12: ['BURNING TRAIL','+25% TRAIL DAMAGE','TRAIL LASTS LONGER','WIDER TRAIL','KILLS BURST INTO FIRE'],
+  13: ['SLOWING FROST BEAM','STRONGER SLOW','FREEZES AFTER 3 HITS','BEAM SPLITS TO 2','FROZEN TAKE +25% DMG'],
+  14: ['PULLS ENEMIES IN','LASTS LONGER','WIDER PULL','CORE DEALS DAMAGE','COLLAPSES IN A BLAST'],
+  15: ['BOUNCING SAW DISC','+2 BOUNCES','TWO DISCS','FASTER DISCS','DISCS NEVER STOP'],
+};
+const PASSIVE = { 4: '+1 MAX HP AND REPAIR', 5: '+MOVE SPEED', 6: '+PICKUP RANGE', 7: '-10% COOLDOWNS', 16: '+10% AREA', 17: '+15% DURATION' };
+// Extra Codex notes for weapons that combine with another
+const DEX_NOTE = { 13: 'FREEZES FOES. CHAIN ZAP HITS THEM 2X', 8: 'JUMPS. FROZEN FOES TAKE 2X FROM IT', 12: 'MORE DAMAGE THE FASTER YOU MOVE' };
+// Amplifier and Fuel Cell scale areas and durations
+const amp = () => 1 + .1 * S.L[16], dur = () => 1 + .15 * S.L[17];
+const REPAIR = 100, EVO = 200;
+// Weapon mastery: kills with a weapon across all runs earn stars; each star adds 5% damage with it.
+const MASTERY = [50, 250, 1000, 3000, 8000];
+const masteryOf = id => (meta.mastery || {})[id] || 0;
+const starsOf = id => MASTERY.filter(n => masteryOf(id) >= n).length;
+// Codex: every enemy, with the sprite it uses in game.
+const ENEMY_DEX = [
+  { k: 'rock', name: 'ASTEROID', desc: 'DRIFTS DOWN, BREAKS ON IMPACT', spr: () => SP.rock[0] },
+  { k: 'iron', name: 'IRON ROCK', desc: 'ARMORED, SHRUGS OFF RAMS', spr: () => SP.iron[0] },
+  { k: 'split', name: 'SPLITTER', desc: 'BREAKS INTO TWO SHARDS', spr: () => SP.split[0] },
+  { k: 'shard', name: 'SHARD', desc: 'FAST FRAGMENT OF A SPLITTER', spr: () => SP.shard },
+  { k: 'drone', name: 'DRONE', desc: 'HUNTS YOUR SHIP', spr: () => SP.drone },
+  { k: 'shield', name: 'SHIELD DRONE', desc: 'ITS SHIELD SOAKS DAMAGE', spr: () => SP.droneS },
+  { k: 'dart', name: 'DART', desc: 'IMMUNE SPINNING IN, THEN CHARGES', spr: () => SP.dart },
+  { k: 'turret', name: 'TURRET', desc: 'FIRES AIMED BULLETS', spr: () => SP.turret },
+  { k: 'mothership', name: 'MOTHERSHIP', desc: 'BOSS. BULLET WALLS', spr: () => SP.boss },
+  { k: 'hive', name: 'HIVE QUEEN', desc: 'BOSS. SPAWNS DRONES', spr: () => SP.hive },
+  { k: 'dread', name: 'DREADNOUGHT', desc: 'FINAL BOSS AT 10:00', spr: () => SP.dread },
+];
+// Weapon evolutions: a maxed weapon plus its partner passive at level 3 or more
+// can evolve when you open a supply crate.
+const EVOS = [
+  { name: 'PULSE LASER', base: 0, pass: 7, desc: 'PIERCING BEAMS' },
+  { name: 'SWARM',       base: 1, pass: 6, desc: 'FIVE MISSILES, FAST' },
+  { name: 'AEGIS',       base: 2, pass: 4, desc: 'SIX ORBS BLOCK BULLETS' },
+  { name: 'SUPERNOVA',   base: 3, pass: 5, desc: 'HUGE RAPID PULSE' },
+  { name: 'TEMPEST',     base: 8, pass: 7, desc: 'ZAPS 8, VERY FAST' },
+  { name: 'AFTERBURNER', base: 9, pass: 5, desc: 'PIERCING REAR FAN' },
+  { name: 'MINEFIELD',   base: 10, pass: 4, desc: 'HUGE RAPID MINES' },
+  { name: 'SQUADRON',    base: 11, pass: 6, desc: 'FOUR FAST WINGMEN' },
+  { name: 'SOLAR WAKE',  base: 12, pass: 17, desc: 'WIDE FIRE THAT BURNS LONG' },
+  { name: 'ABSOLUTE ZERO', base: 13, pass: 16, desc: 'FROZEN FOES SHATTER' },
+  { name: 'EVENT HORIZON', base: 14, pass: 16, desc: 'A FIELD RIDES AHEAD OF YOU' },
+  { name: 'SAWSTORM',    base: 15, pass: 6, desc: 'THREE DISCS THAT RETURN' },
+];
+// Permanent hangar upgrades, bought with scrap between runs.
+const META = [
+  { id: 'plating',   name: 'PLATING',      desc: '+1 STARTING HP',        cost: [60, 150, 300] },
+  { id: 'firepower', name: 'FIREPOWER',    desc: '+10% DAMAGE',           cost: [40, 80, 140, 220, 320] },
+  { id: 'engines',   name: 'ENGINES',      desc: '+6% MOVE SPEED',        cost: [30, 60, 110, 180, 270] },
+  { id: 'tractor',   name: 'TRACTOR BEAM', desc: '+15% PICKUP RANGE',     cost: [30, 60, 110, 180, 270] },
+  { id: 'growth',    name: 'GROWTH',       desc: '+8% XP',                cost: [40, 90, 160, 250, 360] },
+  { id: 'salvage',   name: 'SALVAGE',      desc: '+15% SCRAP',            cost: [50, 100, 170, 260, 380] },
+  { id: 'reroll',    name: 'REROLLS',      desc: '+1 REROLL PER RUN',     cost: [80, 200, 400] },
+  { id: 'banish',    name: 'BANISH',       desc: '+1 BANISH PER RUN',     cost: [100, 220, 400] },
+  { id: 'skip',      name: 'SKIP',         desc: 'SKIP PICKS FOR SCRAP',  cost: [60] },
+  { id: 'armory',    name: 'ARMORY',       desc: 'START WITH +1 UPGRADE', cost: [150, 450] },
+];
+// Ships: each starts with a different weapon and stats. Locked ones open through missions.
+const SHIPS = [
+  { name: 'STARDRIFT', desc: 'BLASTER. BALANCED STATS',  start: 0, hp: 0,  spd: 1,    dmg: 1,    mag: 1,   unlock: null },
+  { name: 'WARDEN',    desc: 'ORBITERS. +1 HP, 10% SLOWER', start: 2, hp: 1,  spd: .9,   dmg: 1,    mag: 1,   unlock: 'hold' },
+  { name: 'SPARK',     desc: 'CHAIN ZAP. 15% FASTER, -1 HP', start: 8, hp: -1, spd: 1.15, dmg: 1,    mag: 1,   unlock: 'slayer' },
+  { name: 'RAVEN',     desc: 'MISSILES +15% DMG +20% MAGNET', start: 1, hp: 0,  spd: 1,    dmg: 1.15, mag: 1.2, unlock: 'evolved' },
+];
+// Missions: checked during and after each run. Rewards are scrap or a ship.
+const MISSIONS = [
+  { id: 'first',    name: 'FIRST FLIGHT',  desc: 'SURVIVE 1:00',         reward: 30,  test: r => r.secs >= 60 },
+  { id: 'veteran',  name: 'VETERAN',       desc: 'REACH LEVEL 10',       reward: 50,  test: r => r.lv >= 10 },
+  { id: 'hold',     name: 'HOLD THE LINE', desc: 'SURVIVE 3:00',         ship: 1,     test: r => r.secs >= 180 },
+  { id: 'slayer',   name: 'GIANT SLAYER',  desc: 'DESTROY A BOSS',       ship: 2,     test: r => r.bossKills >= 1 },
+  { id: 'evolved',  name: 'EVOLVED',       desc: 'EVOLVE A WEAPON',      ship: 3,     test: r => r.evos >= 1 },
+  { id: 'arsenal',  name: 'ARSENAL',       desc: 'HOLD 4 WEAPONS',       reward: 60,  test: r => r.weapons >= 4 },
+  { id: 'streak',   name: 'ON A ROLL',     desc: '50 KILL STREAK',       reward: 80,  test: r => r.bestStreak >= 50 },
+  { id: 'untouch',  name: 'UNTOUCHABLE',   desc: 'BEAT A BOSS UNHIT',    reward: 150, test: r => r.cleanBoss },
+  { id: 'extermin', name: 'EXTERMINATOR',  desc: '500 KILLS IN A RUN',   reward: 100, test: r => r.kills >= 500 },
+  { id: 'marathon', name: 'MARATHON',      desc: 'SURVIVE 6:00',         reward: 200, test: r => r.secs >= 360 },
+  { id: 'roller',   name: 'HIGH ROLLER',   desc: 'SCORE 50000',          reward: 150, test: r => r.score >= 50000 },
+  { id: 'collector',name: 'COLLECTOR',     desc: 'FIND ALL 8 EVOLUTIONS',reward: 300, test: () => (stats.evos || []).length >= 8 },
+  { id: 'victor',   name: 'VICTORY',       desc: 'DESTROY THE DREADNOUGHT', reward: 300, test: r => r.won },
+  { id: 'hardened', name: 'HARDENED',      desc: 'WIN AT THREAT 5+',     reward: 500, test: r => r.won && r.threat >= 5 },
+  { id: 'beyond',   name: 'BEYOND',        desc: 'SURVIVE 15:00',        reward: 400, test: r => r.secs >= 900 },
+];
+// ------------------------------------------------------------ late game: threat, relics, ultimates, sectors, modifiers, power-ups
+const FINAL_AT = 600 * 60;   // the Dreadnought arrives at 10:00
+const THREAT_MODS = ['NORMAL DIFFICULTY', 'ENEMIES +12% HP PER LEVEL', 'ELITES TWICE AS COMMON', 'BOSSES EVERY 1:40',
+  'ENEMY SHOTS 20% FASTER', '-1 STARTING HP', 'NEW ENEMIES 1:00 SOONER', 'ELITE MODIFIERS FROM 2:00', 'REPAIRS HEAL HALF',
+  'DREADNOUGHT +50% HP', 'EVERYTHING 25% TOUGHER'];
+const RELICS = [
+  { name: 'VAMPIRIC CORE', desc: 'HEAL 1 HP PER 40 KILLS' },
+  { name: 'GLASS CANNON',  desc: 'DOUBLE DAMAGE, 1 MAX HP' },
+  { name: 'CHAIN REACTOR', desc: 'KILLS MAY EXPLODE' },
+  { name: 'PHASE SHIFTER', desc: 'LONGER SAFETY, 10% DODGE' },
+  { name: 'GRAVITY WELL',  desc: '2X MAGNET, +25% XP' },
+  { name: 'HOT REACTOR',   desc: 'ALL COOLDOWNS -15%' },
+  { name: 'SCRAP HOARD',   desc: 'DOUBLE SCRAP PICKUPS' },
+  { name: 'THORN PLATING', desc: 'GETTING HIT BLASTS AREA' },
+  { name: 'LUCKY DICE',    desc: '+2 REROLLS, +1 PER BOSS' },
+  { name: 'SURGE CELL',    desc: 'ULTIMATE CHARGES 50% FASTER' },
+];
+const RELIC = 300, RELIC_SKIP = 399;
+const ULTS = [
+  { name: 'OVERDRIVE', desc: 'DOUBLE FIRE RATE, +50% DMG', dur: 360 },
+  { name: 'BULWARK',   desc: 'INVULNERABLE DAMAGING SHIELD', dur: 300 },
+  { name: 'STORM',     desc: 'LIGHTNING STRIKES EVERYTHING', dur: 180 },
+  { name: 'BARRAGE',   desc: '16 HOMING MISSILES', dur: 30 },
+];
+const SECTORS = [
+  { name: 'DEEP SPACE',    bg: '#05030f', desc: 'CALM BEFORE THE STORM' },
+  { name: 'NEBULA',        bg: '#110618', desc: 'VISIBILITY REDUCED' },
+  { name: 'ION STORM',     bg: '#031018', desc: 'MAGNET WEAKENED' },
+  { name: 'ASTEROID BELT', bg: '#0e0904', desc: 'HEAVY ROCK WAVES' },
+];
+const SECTOR_LEN = 180 * 60;
+const AFFIXES = { fast: '#ffe066', armored: '#9aa3b8', volatile: '#ff3b3b', splitting: '#c070ff', reflect: '#56d8ff' };
+const POWERS = [
+  { id: 'over', name: 'OVERCHARGE', dur: 600 }, { id: 'vac', name: 'VACUUM', dur: 90 },
+  { id: 'warp', name: 'TIME WARP', dur: 480 },  { id: 'bomb', name: 'BOMB', dur: 0 },
+];
+const hasRelic = k => S.relics.includes(k);
+const hpScale = () => S.diff * (S.endless ? 1 + .15 * Math.max(0, (S.frames - FINAL_AT) / 3600) : 1);
+const rank = id => meta.ranks[id] || 0;
+const shipUnlocked = i => !SHIPS[i].unlock || meta.missions.includes(SHIPS[i].unlock);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let state = 'splash', S = null, tick = 0, choices = [], cursor = 0, menuDelay = 0, overDelay = 0;
+let luMode = 'level', luTitle = 'LEVEL UP!', hangarSel = 0, shipSel = 0;
+const rnd = n => Math.random() * n | 0;
+const secs = () => S.frames / 60 | 0;
+const cdScale = b => b * (10 - S.L[7]) / 10 * (S.cdMod || 1);
+const ecx = e => e.x + e.s / 2, ecy = e => e.y + e.s / 2;
+const BOSS_EVERY = 120 * 60;
+const DART_ENTER = 50, DART_TRACK = 40, DART_LOCK = 22;   // frames: spin in, turn to face, locked tell
+const fmtK = v => v >= 10000 ? (v / 1000).toFixed(1) + 'K' : String(Math.round(v));
+
+let stars = [[], []];
+function makeStars() {
+  const n = W * H / 850;
+  stars = [[], []];
+  for (let i = 0; i < n; i++) stars[0].push({ x: Math.random() * W, y: Math.random() * H, c: Math.random() < .5 ? '#3a4a7a' : '#8090c0' });
+  for (let i = 0; i < n * .45; i++) stars[1].push({ x: Math.random() * W, y: Math.random() * H, c: Math.random() < .3 ? '#6fe3ff' : '#ffffff', big: Math.random() < .25 });
+}
+
+function newRun(shipIdx = 0) {
+  const sh = SHIPS[shipIdx], th = Math.min(meta.threat || 0, meta.threatMax || 0);
+  const hp = Math.max(1, 3 + rank('plating') + sh.hp - (th >= 5 ? 1 : 0));
+  const L = new Array(18).fill(0); L[sh.start] = 1;
+  S = { active: true, ship: shipIdx, px: W / 2 - 8, py: H - 60, hp, maxhp: hp, inv: 60, xp: 0, need: 5, lv: 1, pending: rank('armory'),
+    L, evo: new Array(12).fill(false), wake: [], beams: [], vort: [], discs: [], cdCryo: 0, cdVort: 90, cdDisc: 0,
+    dmgMul: (1 + .1 * rank('firepower')) * sh.dmg, spdMul: (1 + .06 * rank('engines')) * sh.spd,
+    magMul: (1 + .15 * rank('tractor')) * sh.mag, xpMul: 1 + .08 * rank('growth'), scrapMul: (1 + .15 * rank('salvage')) * (1 + .25 * th),
+    threat: th, diff: 1 + .12 * th + (th >= 10 ? .25 : 0), ebSpd: th >= 4 ? 1.2 : 1, bossEvery: th >= 3 ? 100 * 60 : BOSS_EVERY,
+    relics: [], ult: 0, ultT: 0, ultBanner: 0, won: false, endless: false, finalSpawned: false, victoryT: 0, warnFinal: false,
+    power: {}, powerups: [], caches: [], blasts: [], sector: 0, secBanner: 0, vamp: 0, ionFlash: 0, cdMod: 1, dmgNow: 1,
+    rerolls: rank('reroll'), banish: rank('banish'), banned: [], wk: {}, ek: {},
+    mb: Object.fromEntries(WEAPONS.map(id => [NAMES[id], 1 + .05 * starsOf(id)])),
+    starsAt: Object.fromEntries(WEAPONS.map(id => [id, starsOf(id)])),
+    cdB: 0, cdM: 0, cdN: 0, cdC: 0, cdR: 0, cdMine: 0, cdW: 0, novaT: 0, novaR: 0, orbA: 0, spawn: 60,
+    nextBoss: th >= 3 ? 100 * 60 : BOSS_EVERY, warn: 0, bossKills: 0, bossesSpawned: 0, shake: 0, bossHit: false, cleanBoss: false,
+    streak: 0, bestStreak: 0, dmgBy: {}, done: [], banners: [],
+    score: 0, kills: 0, frames: 0, scrap: 0, payout: 0, wing: [],
+    en: [], shots: [], miss: [], trails: [], gems: [], booms: [], eb: [], crates: [], bits: [], mines: [], bolts: [], nums: [],
+    newBest: false };
+}
+const streakMul = () => Math.min(4, 1 + Math.floor(S.streak / 25) * .5);
+
+// ------------------------------------------------------------ enemies
+function spawnEnemy(force) {
+  if (S.en.length >= 48) return;
+  const t = secs(), r = rnd(100), te = t + (S.threat >= 6 ? 60 : 0);
+  let type = force || 'rock';
+  if (force) {}
+  else if (te >= 25 && r < 20 + Math.min(35, te / 6)) type = 'drone';
+  else if (te >= 40 && r >= 55 && r < 63) type = 'split';
+  else if (te >= 70 && r >= 63 && r < 70) type = 'shield';
+  else if (te >= 90 && r >= 70 && r < 76) type = 'dart';
+  else if (te >= 150 && r >= 76 && r < 80 && S.en.filter(e => e.type === 'turret').length < 2) type = 'turret';
+  else if (te >= 60 && r >= 85) type = 'iron';
+  const e = { type, s: 16, flash: 0, hitcd: 0, flip: rnd(4), t: 0, acc: 0 };
+  if (type === 'drone' || type === 'shield') {
+    const side = rnd(4);
+    if (side === 0) { e.x = rnd(W - 16); e.y = -16; }
+    else if (side === 1) { e.x = rnd(W - 16); e.y = H; }
+    else if (side === 2) { e.x = -16; e.y = 12 + rnd(H - 40); }
+    else { e.x = W; e.y = 12 + rnd(H - 40); }
+    e.vx = e.vy = 0;
+    if (type === 'shield') { e.hp = 3 + t / 70 | 0; e.shield = 8 + t / 25 | 0; e.maxShield = e.shield; }
+    else {
+      e.hp = 2 + t / 70 | 0;
+      // Elite drones: tougher, gold, and always drop a supply crate.
+      if (t >= 45 && rnd(100) < (S.threat >= 2 ? 10 : 5) && !S.en.some(o => o.elite)) { e.elite = true; e.hp = Math.max(14, e.hp * 7); }
+    }
+  } else if (type === 'dart') {
+    // Darts spin in along a curve to a hover point, turn to face the player, then charge in a straight line.
+    const side = rnd(10);
+    e.sx = side < 6 ? 16 + rnd(W - 48) : side < 8 ? -18 : W + 2; e.sy = side < 6 ? -18 : 14 + rnd(H / 3);
+    e.x = e.sx; e.y = e.sy; e.vx = e.vy = 0;
+    e.hx = 16 + rnd(W - 48); e.hy = 18 + rnd(H * .35);
+    e.curl = (rnd(2) ? 1 : -1) * (24 + rnd(20));
+    // Tougher than they look: more HP plus a shield, and immune until they stop spinning in.
+    e.rot = rnd(628) / 100; e.hp = 4 + t / 40 | 0; e.shield = 4 + t / 30 | 0; e.maxShield = e.shield; e.phase = 'enter';
+  } else if (type === 'turret') {
+    e.x = 8 + rnd(W - 32); e.y = -16; e.vx = 0; e.vy = .5; e.hp = 10 + t / 20 | 0; e.stopY = 18 + rnd(40);
+  } else {
+    e.x = rnd(W - 16); e.y = -16;
+    e.vx = (rnd(97) - 48) / 256; e.vy = (110 + rnd(120) + Math.min(240, t)) / 256;
+    e.hp = type === 'iron' ? 12 + t / 25 | 0 : type === 'split' ? 5 + t / 50 | 0 : 3 + t / 60 | 0;
+    const k = 1 + .03 * S.threat; e.vx *= k; e.vy *= k;
+  }
+  // Elite modifiers: from 4:00 (2:00 at threat 7+), some enemies roll a trait shown by a coloured aura.
+  const affT = S.threat >= 7 ? 120 : 240;
+  if (!e.elite && t >= affT && rnd(100) < Math.min(25, 8 + (t - affT) / 24)) {
+    const ks = Object.keys(AFFIXES); e.affix = ks[rnd(ks.length)];
+    e.hp *= e.affix === 'armored' ? 2.5 : 1.3;
+    if (e.affix === 'fast') { e.vx *= 1.6; e.vy *= 1.6; }
+  }
+  e.hp *= hpScale(); if (e.shield) { e.shield *= hpScale(); e.maxShield = e.shield; }
+  S.en.push(e);
+  return e;
+}
+function spawnBoss() {
+  S.bossesSpawned++;
+  const hive = S.bossesSpawned % 2 === 0;
+  const hp = 260 * (1 + .9 * (S.bossesSpawned - 1)) * hpScale();
+  S.en.push({ type: 'boss', kind: hive ? 'hive' : 'mothership', name: hive ? 'HIVE QUEEN' : 'MOTHERSHIP',
+    s: 32, x: W / 2 - 16, y: -34, vx: 0, vy: 0, hp, maxhp: hp, flash: 0, hitcd: 0, t: 0, acc: 0 });
+  S.bossHit = false;
+}
+function spawnFinal() {
+  S.finalSpawned = true;
+  const hp = 3000 * S.diff * (S.threat >= 9 ? 1.5 : 1);
+  S.en.push({ type: 'boss', kind: 'dread', name: 'DREADNOUGHT', s: 64, x: W / 2 - 32, y: -66, vx: 0, vy: 0, hp, maxhp: hp, flash: 0, hitcd: 0, t: 0, acc: 0, ph: 1 });
+  S.bossHit = false;
+}
+function aimedShot(x, y, speed, spread = [0]) {
+  if (S.eb.length > 220) return;
+  const a0 = Math.atan2(S.py + 8 - y, S.px + 8 - x);
+  for (const d of spread) S.eb.push({ x, y, vx: Math.cos(a0 + d) * speed, vy: Math.sin(a0 + d) * speed });
+}
+function updateDread(e) {
+  if (e.y < 14) { e.y += .4; return; }
+  e.x = W / 2 - 32 + Math.sin(e.t / 150) * (W / 2 - 52);
+  const f = e.hp / e.maxhp, ph = f > .66 ? 1 : f > .33 ? 2 : 3;
+  if (ph !== e.ph) { e.ph = ph; S.shake = 16; e.flash = 12; sfx.warn(); }
+  const x = ecx(e), y = ecy(e) + 14;
+  if (S.eb.length < 200) {
+    if (e.t % (ph === 3 ? 70 : 90) === 0) {
+      const n = ph === 3 ? 20 : 16;
+      for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + e.t / 40; S.eb.push({ x, y, vx: Math.cos(a), vy: Math.sin(a) }); }
+    }
+    if (e.t % (ph === 1 ? 50 : ph === 2 ? 40 : 30) === 0) aimedShot(x, y, 1.8, ph === 1 ? [-.3, -.15, 0, .15, .3] : [-.2, 0, .2]);
+    if (ph >= 2 && (ph === 3 ? e.t % 150 < 110 : e.t % 180 < 100) && e.t % (ph === 3 ? 7 : 6) === 0) {
+      const arms = 3;
+      for (let k = 0; k < arms; k++) { const a = e.t * .07 + k * Math.PI * 2 / arms; S.eb.push({ x, y: y - 8, vx: Math.cos(a), vy: Math.sin(a) }); }
+    }
+  }
+  if (ph >= 2 && e.t % (ph === 3 ? 180 : 240) === 0 && S.en.length < 40) { spawnEnemy('dart'); spawnEnemy('dart'); }
+}
+function updateBoss(e) {
+  e.t++;
+  if (e.kind === 'dread') { updateDread(e); return; }
+  if (e.y < 20) { e.y += .5; return; }
+  const rage = e.hp < e.maxhp / 2, x = ecx(e), y = ecy(e) + 6;
+  e.x = W / 2 - 16 + Math.sin(e.t / (e.kind === 'hive' ? 90 : 110)) * (W / 2 - 34);
+  if (e.kind === 'mothership') {
+    if (e.t % (rage ? 70 : 100) === 0 && S.eb.length < 220) {
+      const n = rage ? 14 : 10;
+      for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + e.t / 30; S.eb.push({ x, y, vx: Math.cos(a) * 1.1, vy: Math.sin(a) * 1.1 }); }
+    }
+    if (e.t % (rage ? 40 : 60) === 0) aimedShot(x, y, 1.7, [-.22, 0, .22]);
+  } else {
+    // Hive Queen: sways, sprays a rotating spiral, and births drones.
+    e.y = 20 + Math.sin(e.t / 45) * 8;
+    if (e.t % 210 < 120 && e.t % 6 === 0 && S.eb.length < 220) {
+      const arms = rage ? 3 : 2;
+      for (let k = 0; k < arms; k++) { const a = e.t * .09 + k * Math.PI * 2 / arms; S.eb.push({ x, y, vx: Math.cos(a) * 1.05, vy: Math.sin(a) * 1.05 }); }
+    }
+    if (e.t % (rage ? 150 : 200) === 0 && S.en.length < 40) for (let k = 0; k < 3; k++)
+      S.en.push({ type: 'drone', s: 16, x: x - 8 + (k - 1) * 14, y: y - 4, vx: (k - 1) * .5, vy: .6, hp: 2 + secs() / 70 | 0, flash: 0, hitcd: 0, flip: 0, t: 0, acc: 0 });
+  }
+}
+
+// XP for the next level grows faster than linearly, so late levels come at a steadier pace.
+const xpNeed = lv => 5 + lv * 4 + Math.floor(lv * lv * .35);
+function addXp(n) {
+  S.xp += n * S.xpMul;
+  while (S.xp >= S.need) { S.xp -= S.need; S.lv++; S.pending++; S.need = xpNeed(S.lv); }
+}
+const POINTS = { rock: 10, shard: 5, split: 20, drone: 15, shield: 30, dart: 25, turret: 60, iron: 50 };
+const SCRAP_CHANCE = { rock: 6, shard: 2, split: 10, drone: 15, shield: 25, dart: 15, turret: 70, iron: 60 };
+function killEnemy(e) {
+  e.dead = true; S.kills++;
+  const ek = e.type === 'boss' ? e.kind : e.type; S.ek[ek] = (S.ek[ek] || 0) + 1;
+  const wi = NAMES.indexOf(e.by); if (wi >= 0) S.wk[wi] = (S.wk[wi] || 0) + 1;
+  if (e.by === 'PLASMA WAKE' && S.L[12] >= 5) S.blasts.push({ x: ecx(e), y: ecy(e), r: 18 * amp(), d: 2, src: 'PLASMA WAKE' });
+  if (e.frozenT > 0 && S.evo[9]) S.blasts.push({ x: ecx(e), y: ecy(e), r: 22 * amp(), d: 3, src: 'CRYO BEAM', freeze: 50 });
+  S.streak++; S.bestStreak = Math.max(S.bestStreak, S.streak);
+  addUlt(e.type === 'boss' ? 25 : e.elite ? 8 : e.affix ? 2 : .5);
+  if (hasRelic(0) && ++S.vamp >= 40) { S.vamp = 0; if (S.hp < S.maxhp) { S.hp++; S.nums.push({ x: S.px + 8, y: S.py - 6, v: '+1 HP', t: 40, always: true }); } }
+  if (e.type === 'boss' && e.kind === 'dread') {
+    for (let i = 0; i < 22; i++) S.booms.push({ x: e.x + rnd(60) - 6, y: e.y + rnd(60) - 6, t: 16 + rnd(30) });
+    for (let i = 0; i < 20; i++) S.gems.push({ x: e.x + rnd(56), y: e.y + rnd(56), big: true });
+    for (let i = 0; i < 40; i++) S.bits.push({ x: e.x + rnd(56), y: e.y + rnd(56) });
+    S.caches.push({ x: e.x + 24, y: e.y + 24 });
+    S.score += 10000 * streakMul() | 0; S.shake = 40; S.bossKills++; S.eb = [];
+    if (!S.bossHit) S.cleanBoss = true;
+    S.won = true; S.victoryT = 120;
+    S.scrap += Math.round(150 * (1 + .25 * S.threat));
+    stats.wins = (stats.wins || 0) + 1;
+    S.unlocked = S.threat >= (meta.threatMax || 0) && S.threat < 10;
+    if (S.unlocked) meta.threatMax = S.threat + 1;
+    saveBest(); sfx.bossDie(); setTimeout(() => sfx.victory(), 600);
+    return;
+  }
+  if (e.type === 'boss') {
+    for (let i = 0; i < 9; i++) S.booms.push({ x: e.x + rnd(28) - 6, y: e.y + rnd(28) - 6, t: 16 + rnd(14) });
+    for (let i = 0; i < 12; i++) S.gems.push({ x: e.x + rnd(28), y: e.y + rnd(28), big: true });
+    for (let i = 0; i < 15; i++) S.bits.push({ x: e.x + rnd(28), y: e.y + rnd(28) });
+    S.crates.push({ x: e.x + 8, y: e.y + 8 });
+    S.caches.push({ x: e.x + 8, y: e.y + 20 });
+    S.score += 1000 * streakMul() | 0; S.shake = 26; S.bossKills++; S.eb = [];
+    if (!S.bossHit) S.cleanBoss = true;
+    if (hasRelic(8)) S.rerolls++;
+    S.nextBoss = S.frames + S.bossEvery;
+    sfx.bossDie();
+    return;
+  }
+  S.booms.push({ x: e.x - (16 - e.s) / 2, y: e.y - (16 - e.s) / 2, t: 16 });
+  const big = e.type === 'iron' || e.elite || e.type === 'turret' || e.type === 'shield';
+  if (S.gems.length < 60) S.gems.push({ x: ecx(e) - 4, y: ecy(e) - 4, big });
+  else addXp(big ? 4 : 1);
+  if (e.elite) {
+    S.crates.push({ x: e.x, y: e.y }); for (let i = 0; i < 5; i++) S.bits.push({ x: e.x + rnd(14), y: e.y + rnd(14) }); S.shake = 8;
+    if (rnd(100) < 5 && S.relics.length < 6) S.caches.push({ x: e.x + 6, y: e.y - 10 });   // relics stay rare
+  }
+  else if (rnd(100) < SCRAP_CHANCE[e.type]) S.bits.push({ x: ecx(e) - 4, y: ecy(e) - 4 });
+  if (e.type === 'split') for (const d of [-1, 1])
+    S.en.push({ type: 'shard', s: 8, x: e.x + 4 + d * 3, y: e.y + 4, vx: d * .9, vy: Math.max(.6, e.vy) + .3, hp: 1 + secs() / 120 | 0, flash: 0, hitcd: 0, flip: rnd(4), t: 0, acc: 0 });
+  if (e.affix === 'splitting' && e.type !== 'shard') for (const d of [-1, 1])
+    S.en.push({ type: 'shard', s: 8, x: e.x + 4 + d * 3, y: e.y + 4, vx: d * 1.1, vy: .8, hp: (1 + secs() / 120 | 0) * hpScale(), flash: 0, hitcd: 0, flip: rnd(4), t: 0, acc: 0 });
+  if (e.affix === 'volatile') S.blasts.push({ x: ecx(e), y: ecy(e), r: 30, d: 0, hurts: true });
+  if (hasRelic(2) && rnd(100) < 25) S.blasts.push({ x: ecx(e), y: ecy(e), r: 24, d: 6, src: 'RELICS' });
+  if (secs() >= 300 && S.powerups.length < 1 && (rnd(1000) < 6 || (e.elite && rnd(100) < 30)))
+    S.powerups.push({ x: ecx(e) - 4, y: ecy(e) - 4, k: rnd(POWERS.length), t: 0 });
+  S.score += (e.elite ? 200 : POINTS[e.type]) * (e.affix ? 1.5 : 1) * streakMul() | 0;
+  sfx.boom();
+}
+function addUlt(n) { if (S.ultT > 0) return; S.ult = Math.min(100, S.ult + n * (hasRelic(9) ? 1.5 : 1)); }
+// Ultimate and pause buttons sit on the side picked in Settings (BUTTON SIDE)
+// (if the fixed stick is on the same side, the ultimate sits above it)
+const ultRect = () => ({ x: settings.hand === 'left' ? 8 : W - 42, y: settings.touch === settings.hand ? stickBase().y - stickR() * 1.4 - 44 | 0 : H - 48, w: 34, h: 34 });
+function triggerUlt() {
+  if (!S || S.ult < 100 || S.ultT > 0) return;
+  const u = ULTS[S.ship];
+  S.ult = 0; S.ultT = u.dur; S.ultBanner = 80; S.shake = Math.max(S.shake, 8); sfx.ult();
+  if (S.ship === 3) for (let i = 0; i < 16; i++) {
+    const m = { x: S.px + 8, y: S.py + 8, ang: i / 16 * Math.PI * 2, spd: 2, life: 240, ult: true }; S.miss.push(m); lockTarget(m, null);
+  }
+}
+function activatePower(k) {
+  const p = POWERS[k]; sfx.power(); S.nums.push({ x: S.px + 8, y: S.py - 6, v: p.name, t: 50, always: true });
+  if (p.id === 'bomb') {
+    for (const e of S.en) if (!e.dead && e.y > -16 && e.y < H && e.x > -16 && e.x < W) damage(e, 30, 'BOMB');
+    S.eb = []; S.shake = 18;
+    for (let i = 0; i < 10; i++) S.booms.push({ x: rnd(W) - 8, y: rnd(H) - 8, t: 10 + rnd(12) });
+  } else S.power[p.id] = p.dur;
+}
+function openRelic() {
+  const pool = RELICS.map((_, k) => k).filter(k => !S.relics.includes(k)), c = [];
+  while (c.length < 2 && pool.length) c.push(RELIC + pool.splice(rnd(pool.length), 1)[0]);
+  c.push(RELIC_SKIP);
+  luMode = 'relic'; choices = c; luTitle = 'RELIC CACHE'; cursor = 0; menuDelay = 20; state = 'levelup'; joy = null; sfx.relic();
+}
+function addRelic(k) {
+  S.relics.push(k);
+  if (k === 1) { S.maxhp = 1; S.hp = 1; }
+  if (k === 4) S.xpMul *= 1.25;
+  if (k === 8) S.rerolls += 2;
+}
+function flushNum(e) {
+  if (e.acc >= 1 && S.nums.length < 60) S.nums.push({ x: ecx(e), y: e.y - 2, v: Math.round(e.acc), t: 36, boss: e.type === 'boss' });
+  e.acc = 0;
+}
+// Darts can't be hurt while they spin in; shots, missiles and beams pass them by.
+const immune = e => e.type === 'dart' && e.phase === 'enter';
+function damage(e, d, src = 'RAM') {
+  if (e.dead || immune(e)) return;
+  let dealt = d * S.dmgNow * (S.mb[src] || 1);
+  if (e.frozenT > 0) { if (src === 'CHAIN ZAP') dealt *= 2; else if (S.L[13] >= 5) dealt *= 1.25; }   // frozen: Chain Zap combo
+  if (e.affix === 'reflect' && (src === 'BLASTER' || src === 'REAR GUN' || src === 'WINGMEN') && rnd(100) < 15) aimedShot(ecx(e), ecy(e), 1.6);
+  S.dmgBy[src] = (S.dmgBy[src] || 0) + dealt;
+  e.acc += dealt;
+  if (e.shield > 0) { const a = Math.min(e.shield, dealt); e.shield -= a; dealt -= a; e.sflash = 6; }
+  if (dealt <= 0) return;
+  e.hp -= dealt; e.flash = 4;
+  if (e.hp <= 0) { flushNum(e); e.by = src; killEnemy(e); }
+}
+
+// Missiles fly at a heading and can only turn so far each frame, so they curve in arcs.
+// Each one locks a target; if it gets close and then pulls away (a miss), it swings round to the next.
+const MISSILE_TURN = 0.074, MISSILE_SPD_MAX = 3.2;   // about a 43 px turning circle at top speed
+function lockTarget(m, skip) {
+  let b = null, bd = 1e9;
+  for (const e of S.en) if (!e.dead && e !== skip && !immune(e)) {
+    let d = (ecx(e) - m.x) ** 2 + (ecy(e) - m.y) ** 2;
+    if (S.miss.some(o => o !== m && !o.dead && o.tgt === e)) d += 4000;   // spread missiles over targets
+    if (d < bd) { bd = d; b = e; }
+  }
+  if (!b && skip && !skip.dead) b = skip;   // only the missed one left: loop back for it
+  m.tgt = b; m.best = 1e9; m.recede = 0;
+}
+const orbCount = () => S.evo[2] ? 6 : Math.min(4, S.L[2]);
+function orbPos(i) {
+  const n = orbCount(), r = S.evo[2] ? 38 : S.L[2] >= 5 ? 34 : 26;
+  const a = (S.orbA + i * 256 / n) * Math.PI / 128;
+  return [S.px + 4 + Math.cos(a) * r, S.py + 4 + Math.sin(a) * r];
+}
+// Chain Zap: lightning jumps from the ship to the nearest enemy, then on to its neighbours.
+function chainZap(jumps, dmg) {
+  const hit = []; let x = S.px + 8, y = S.py + 4;
+  for (let j = 0; j < jumps; j++) {
+    let best = null, bd = (j === 0 ? 110 : 64) ** 2;
+    for (const e of S.en) if (!e.dead && !immune(e) && !hit.includes(e)) { const d = (ecx(e) - x) ** 2 + (ecy(e) - y) ** 2; if (d < bd) { bd = d; best = e; } }
+    if (!best) break;
+    S.bolts.push({ x1: x, y1: y, x2: ecx(best), y2: ecy(best), t: 9 });
+    x = ecx(best); y = ecy(best); hit.push(best);
+  }
+  for (const e of hit) damage(e, dmg, 'CHAIN ZAP');
+  if (hit.length) sfx.zap();
+}
+function detonate(m) {
+  m.dead = true;
+  for (const e of S.en) if ((ecx(e) - m.x) ** 2 + (ecy(e) - m.y) ** 2 < (m.r + e.s / 2) ** 2) damage(e, m.d, 'MINES');
+  const n = m.r > 36 ? 4 : 2;
+  for (let k = 0; k < n; k++) S.booms.push({ x: m.x - 8 + rnd(m.r) - m.r / 2, y: m.y - 8 + rnd(m.r) - m.r / 2, t: 14 });
+  S.shake = Math.max(S.shake, 3); sfx.boom();
+}
+
+// ------------------------------------------------------------ level-up, crates, rerolls
+const weaponsHeld = () => WEAPONS.filter(i => S.L[i] > 0).length;
+function rollChoices(mode) {
+  const pool = [], c = [];
+  const full = weaponsHeld() >= MAX_WEAPONS;
+  for (const i of WEAPONS) if ((S.L[i] > 0 ? S.L[i] < MAXL[i] : !full) && !S.banned.includes(i)) pool.push(i);
+  for (const i of PASSIVES) if (S.L[i] < MAXL[i] && !S.banned.includes(i)) pool.push(i);
+  if (mode === 'crate') {
+    const k = EVOS.findIndex((v, k) => !S.evo[k] && S.L[v.base] >= MAXL[v.base] && S.L[v.pass] >= 3);
+    if (k >= 0) c.push(EVO + k);
+  }
+  while (c.length < 3 && pool.length) c.push(pool.splice(rnd(pool.length), 1)[0]);
+  if (c.length < 3) c.push(REPAIR);
+  return c;
+}
+function openLevelUp(mode = 'level') {
+  luMode = mode; choices = rollChoices(mode);
+  luTitle = mode === 'crate' ? 'SUPPLY CRATE' : S.frames < 5 ? 'HANGAR BONUS' : 'LEVEL UP!';
+  cursor = 0; luBan = false; menuDelay = 20; state = 'levelup'; joy = null;
+  mode === 'crate' ? sfx.crate() : sfx.level();
+}
+// Footer under the cards: SKIP (take scrap instead), BANISH (remove an upgrade for the run), REROLL.
+let luBan = false;
+const canReroll = () => S.rerolls > 0 && luMode !== 'relic';
+const banishable = id => id < NAMES.length;
+const canBanish = () => S.banish > 0 && luMode !== 'relic' && choices.some(banishable);
+const skipScrap = () => 3 + (S.lv / 4 | 0);
+// Skip and Banish are bought in the hangar; until then their buttons stay greyed out.
+const footOn = j => luMode !== 'relic' && (j === 0 ? rank('skip') > 0 : j === 1 ? canBanish() || luBan : canReroll());
+function reroll(keepCursor) {
+  if (!canReroll()) return;
+  S.rerolls--; choices = rollChoices(luMode); sfx.select(); luBan = false;
+  if (keepCursor && !canReroll()) cursor = 0;
+  else if (!keepCursor) cursor = Math.min(cursor, choices.length - 1);
+}
+function skipChoice() {
+  S.scrap += skipScrap(); S.score += 100; sfx.bit();
+  S.nums.push({ x: S.px + 8, y: S.py - 6, v: '+' + skipScrap() + ' SCRAP', t: 50, always: true });
+  if (luMode === 'level') S.pending--;
+  if (S.pending > 0) openLevelUp('level'); else state = 'play';
+}
+function banishChoice(i) {
+  const id = choices[i];
+  if (!banishable(id)) { sfx.denied(); return; }
+  S.banned.push(id); S.banish--; luBan = false; sfx.denied();
+  const pool = rollChoices(luMode).filter(x => x < NAMES.length && !choices.includes(x));
+  const more = [...WEAPONS, ...PASSIVES].filter(x => !choices.includes(x) && !S.banned.includes(x) && pool.includes(x));
+  if (more.length) choices[i] = more[rnd(more.length)];
+  else if (!choices.includes(REPAIR)) choices[i] = REPAIR;
+  else { choices.splice(i, 1); cursor = Math.min(cursor, choices.length - 1); }
+}
+function applyChoice(id) {
+  if (id === REPAIR) { S.hp = S.threat >= 8 ? Math.min(S.maxhp, S.hp + Math.ceil(S.maxhp / 2)) : S.maxhp; S.score += 500; }
+  else if (id === RELIC_SKIP) S.score += 300;
+  else if (id >= RELIC) addRelic(id - RELIC);
+  else if (id >= EVO) {
+    const k = id - EVO; S.evo[k] = true; S.score += 1000; S.shake = 10;
+    stats.evos = [...new Set([...(stats.evos || []), EVOS[k].name])];
+  } else { S.L[id]++; if (id === 4) { if (!hasRelic(1)) S.maxhp++; S.hp = S.maxhp; } }
+  if (luMode === 'level') S.pending--;
+  sfx.select();
+  checkMissions();
+  if (S.pending > 0) openLevelUp('level'); else state = 'play';
+}
+let victorySel = 0;
+function victoryLayout() {
+  const r = center(Math.min(240, W - 12), 150), bw = 104;
+  return { r, btns: [{ x: r.x + 10, y: r.y + 124, w: bw, h: 18 }, { x: r.x + r.w - 10 - bw, y: r.y + 124, w: bw, h: 18 }] };
+}
+function victoryAct(i) {
+  sfx.select();
+  if (i === 0) {   // keep going: endless mode, tougher every minute, a boss every 1:30
+    S.endless = true; S.bossEvery = 90 * 60; S.nextBoss = S.frames + 45 * 60; state = 'play';
+    S.nums.push({ x: W / 2, y: H / 2, v: 'ENDLESS MODE', t: 90, always: true });
+  } else endRun();
+}
+function pauseGame() { state = 'pause'; joy = null; pauseSel = 0; saveLive(); }
+let pauseSel = 0, confirmSel = 0;
+function pauseLayout() {
+  const r = center(Math.min(W - 10, 300), Math.min(H - 20, 206)), bw = (r.w - 28) / 3 | 0;
+  return { r, btns: [0, 1, 2].map(i => ({ x: r.x + 8 + i * (bw + 6), y: r.y + r.h - 24, w: bw, h: 18 })) };
+}
+function pauseAct(i) {
+  sfx.select();
+  if (i === 0) state = 'play';
+  else if (i === 1) openSettings('pause');
+  else { state = 'confirm'; confirmSel = 0; }   // ask before ending the run
+}
+function confirmLayout() {
+  const r = center(Math.min(230, W - 12), 104), bw = 96;
+  return { r, btns: [{ x: r.x + 10, y: r.y + 78, w: bw, h: 18 }, { x: r.x + r.w - 10 - bw, y: r.y + 78, w: bw, h: 18 }] };
+}
+function confirmAct(i) {
+  sfx.select();
+  if (i === 0) state = 'pause';
+  else { S.quit = true; endRun(); }
+}
+
+// ------------------------------------------------------------ missions
+function runFacts() {
+  return { secs: secs(), lv: S.lv, bossKills: S.bossKills, evos: S.evo.filter(Boolean).length, weapons: weaponsHeld(),
+    bestStreak: S.bestStreak, cleanBoss: S.cleanBoss, kills: S.kills, score: S.score, won: S.won, threat: S.threat };
+}
+function checkMissions() {
+  const r = runFacts(); let any = false;
+  for (const m of MISSIONS) if (!meta.missions.includes(m.id) && m.test(r)) {
+    meta.missions.push(m.id); meta.scrap += m.reward || 0; any = true;
+    S.done.push(m); S.banners.push({ m, t: 200 });
+  }
+  if (any) { saveBest(); sfx.mission(); }
+}
+const missionReward = m => m.ship ? SHIPS[m.ship].name : '+' + m.reward;
+
+function hurt() {
+  if (S.ultT > 0 && S.ship === 1) return;                       // Bulwark: invulnerable
+  if (hasRelic(3) && rnd(100) < 10) { S.inv = 40; S.nums.push({ x: S.px + 8, y: S.py - 6, v: 'DODGE', t: 30, always: true }); return; }
+  if (hasRelic(7)) S.blasts.push({ x: S.px + 8, y: S.py + 8, r: 44, d: 20, src: 'RELICS' });
+  S.hp--; S.inv = hasRelic(3) ? 150 : 75; S.shake = 10; sfx.hurt();
+  S.streak = 0;
+  if (S.en.some(e => e.type === 'boss')) S.bossHit = true;
+  if (S.hp <= 0) endRun();
+}
+const payoutFor = (scrap, s, bosses, mul) => Math.round((scrap + Math.floor(s / 15) + bosses * 10) * mul);
+const runPayout = () => payoutFor(S.scrap, secs(), S.bossKills, S.scrapMul);
+const topDmg = () => Object.entries(S.dmgBy).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => [k, Math.round(v)]);
+// Banks a finished run: scrap, records and history. Used for deaths, quits and runs left unfinished.
+// What the Codex counts as found: anything taken in a run (history covers runs from before the Codex).
+function syncDex() {
+  const u = new Set(meta.dex.u), rl = new Set(meta.dex.r);
+  for (const h of history) { (h.L || []).forEach((l, i) => { if (l > 0) u.add(i); }); (h.relics || []).forEach(k => rl.add(k)); }
+  meta.dex = { u: [...u], r: [...rl] };
+}
+function bankRun(r) {
+  // weapon mastery and enemy kills, plus anything newly found for the Codex
+  const n = x => Math.max(0, Math.floor(Number(x) || 0));
+  if (r.wk && typeof r.wk === 'object') for (const [k, x] of Object.entries(r.wk)) if (isWeapon(+k)) meta.mastery[k] = (meta.mastery[k] || 0) + Math.min(n(x), 1e6);
+  if (r.ek && typeof r.ek === 'object') for (const [k, x] of Object.entries(r.ek)) if (ENEMY_DEX.some(d => d.k === k)) meta.ek[k] = (meta.ek[k] || 0) + Math.min(n(x), 1e6);
+  meta.scrap += r.scrap;
+  best.score = Math.max(best.score, r.score); best.secs = Math.max(best.secs, r.secs);
+  stats.runs++; stats.kills += r.kills; stats.secs += r.secs; stats.bosses = (stats.bosses || 0) + r.bosses;
+  stats.bestStreak = Math.max(stats.bestStreak || 0, r.streak);
+  const rec = cleanRun(r); if (rec) history.unshift(rec);
+  history.length = Math.min(history.length, HISTORY_MAX);
+  syncDex();
+}
+function endRun() {
+  state = 'over'; overDelay = 45; joy = null; S.active = false;
+  S.booms.push({ x: S.px, y: S.py, t: 16 });
+  const s = secs();
+  checkMissions();
+  S.payout = runPayout();
+  S.newBest = S.score > best.score;
+  bankRun({ at: Date.now(), ship: S.ship, secs: s, lv: S.lv, score: S.score, kills: S.kills, bosses: S.bossKills,
+    streak: S.bestStreak, scrap: S.payout, L: S.L, evo: S.evo, dmg: topDmg(), missions: S.done.map(m => m.id),
+    threat: S.threat, won: S.won, endless: S.endless, relics: S.relics, wk: S.wk, ek: S.ek });
+  const msgs = [];
+  for (const id of WEAPONS) if (starsOf(id) > (S.starsAt[id] || 0)) msgs.push(NAMES[id] + ' MASTERY ' + starsOf(id));
+  const fresh = SKINS.filter((s, k) => s.ship === undefined && skinUnlocked(k) && S.skinsAt && !S.skinsAt[k]);
+  if (fresh.length) msgs.unshift('NEW SKIN: ' + fresh.map(s => s.name).join(', '));
+  if (msgs.length) say(msgs.slice(0, 2).join('  '), '#6fe3ff');
+  clearLive();
+  saveBest();
+}
+// A run in progress is saved now and then. If the app is closed mid-run,
+// the next launch ends it as a game over and pays out its scrap.
+const LIVE_KEY = 'stardrift.live';
+function saveLive() {
+  if (!S || !S.active) return;
+  try { localStorage.setItem(LIVE_KEY, JSON.stringify({ at: Date.now(), ship: S.ship, secs: secs(), lv: S.lv, score: S.score,
+    kills: S.kills, bosses: S.bossKills, streak: S.bestStreak, scrap: S.scrap, mul: S.scrapMul, L: S.L, evo: S.evo, dmg: topDmg(),
+    missions: S.done.map(m => m.id), threat: S.threat, won: S.won, endless: S.endless, relics: S.relics, wk: S.wk, ek: S.ek })); } catch (e) {}
+}
+function clearLive() { try { localStorage.removeItem(LIVE_KEY); } catch (e) {} }
+function recoverLive() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(LIVE_KEY)); } catch (e) {}
+  clearLive();
+  if (!v || typeof v !== 'object') return;
+  const n = x => Math.max(0, Math.floor(Number(x) || 0));
+  const mul = Math.min(6, Math.max(1, Number(v.mul) || 1));
+  const payout = payoutFor(n(v.scrap), n(v.secs), n(v.bosses), mul);
+  bankRun({ ...v, scrap: payout });
+  saveBest();
+  say('LAST RUN ENDED  +' + payout + ' SCRAP', '#6fe3ff');
+}
+
+// ------------------------------------------------------------ hangar, ships, missions screens
+function openHangar() { state = 'hangar'; hangarSel = 0; hangarSell = false; resetArm = 0; hangarScroll = 0; hangarTapped = -1; }
+function openMissions() { state = 'missions'; }
+let skinShip = 0, skinSel = 0, lastShip = 0, skinFrom = 'ships';
+function openShips() {
+  shipSel = lastShip = shipUnlocked(meta.ship) ? meta.ship : 0; state = 'ships';
+}
+function openSkins(i, from = 'ships') {
+  if (!shipUnlocked(i)) { say('LOCKED', '#ff7090'); sfx.denied(); return; }
+  skinFrom = from; skinShip = i; skinSel = shipSkin(i); state = 'skins'; sfx.select();
+}
+function equipSkin(k) {
+  if (!skinUnlocked(k)) { sfx.denied(); return; }
+  meta.skin[skinShip] = SKINS[k].id; saveBest(); sfx.buy();
+}
+function skinsLayout() {
+  const w = Math.min(W - 8, 300), T = 34, G = 4, cols = Math.max(1, Math.floor((w - 12 + G) / (T + G))), nr = Math.ceil(SKINS.length / cols);
+  const gw = cols * (T + G) - G, P = center(w, 24 + nr * (T + G) + 30 + 22), gx = P.x + (P.w - gw) / 2 | 0;
+  const tiles = SKINS.map((_, k) => ({ x: gx + (k % cols) * (T + G), y: P.y + 24 + Math.floor(k / cols) * (T + G), w: T, h: T }));
+  const infoY = P.y + 24 + nr * (T + G) + 1;
+  return { P, tiles, cols, infoY, back: { x: P.x + P.w / 2 - 40 | 0, y: infoY + 28, w: 80, h: 16 } };
+}
+function startRun(i) { meta.ship = i; saveBest(); newRun(i); musicNewRun(); S.skinsAt = SKINS.map((_, k) => skinUnlocked(k)); state = 'play'; }
+function buyMeta(i) {
+  const m = META[i], r = rank(m.id);
+  if (r >= m.cost.length) { say(m.name + ' IS MAXED', '#aab4d0'); return; }
+  const cost = m.cost[r];
+  if (meta.scrap < cost) { say('NEED ' + cost + ' SCRAP', '#ff7090'); sfx.denied(); return; }
+  meta.scrap -= cost; meta.ranks[m.id] = r + 1; saveBest();
+  sfx.buy(); say(m.name + ' RANK ' + (r + 1));
+}
+// Selling refunds the full price of the top rank, so players can move scrap between stats freely.
+let hangarSell = false, resetArm = 0;
+function sellMeta(i) {
+  const m = META[i], r = rank(m.id);
+  if (r <= 0) { say('NOTHING TO SELL', '#aab4d0'); sfx.denied(); return; }
+  const back = m.cost[r - 1];
+  meta.scrap += back; meta.ranks[m.id] = r - 1; saveBest();
+  sfx.select(); say('SOLD FOR ' + back + ' SCRAP', '#6fe3ff');
+}
+const refundAll = () => META.reduce((a, m) => a + m.cost.slice(0, rank(m.id)).reduce((x, c) => x + c, 0), 0);
+function resetMeta() {
+  const total = refundAll();
+  if (!total) { say('NOTHING TO RESET', '#aab4d0'); sfx.denied(); return; }
+  if (!resetArm) { resetArm = 180; say('PRESS AGAIN: REFUND ' + total, '#ff7090'); sfx.select(); return; }
+  for (const m of META) meta.ranks[m.id] = 0;
+  meta.scrap += total; resetArm = 0; saveBest(); sfx.buy(); say('REFUNDED ' + total + ' SCRAP', '#6fe3ff');
+}
+// The upgrade list scrolls when it doesn't fit (drag, mouse wheel, or move the selection).
+let hangarScroll = 0, hangarDrag = null, hangarTapped = -1;
+function hangarLayout() {
+  const rowH = 22, w = Math.min(W - 8, 300), full = META.length * rowH;
+  const P = center(w, Math.min(24 + full + 26, H - 26));   // leaves room for the hint bar
+  const view = { x: P.x + 4, y: P.y + 24, w: P.w - 8, h: P.h - 24 - 26 };
+  const maxScroll = Math.max(0, full - view.h);
+  hangarScroll = Math.max(0, Math.min(maxScroll, hangarScroll));
+  const rows = META.map((m, i) => ({ x: P.x + 6, y: view.y + 1 + i * rowH - hangarScroll, w: P.w - 12 - (maxScroll ? 5 : 0), h: rowH - 2 }));
+  const by = P.y + P.h - 21, bw = (P.w - 24) / 3 | 0;
+  const btns = [0, 1, 2].map(i => ({ x: P.x + 6 + i * (bw + 6), y: by, w: bw, h: 16 }));
+  return { P, rows, btns, back: btns[2], compact: false, view, maxScroll, rowH, full };
+}
+function hangarReveal(i) {   // scroll so row i is fully in view
+  const L = hangarLayout(), top = i * L.rowH;
+  if (top < hangarScroll) hangarScroll = top;
+  else if (top + L.rowH > hangarScroll + L.view.h) hangarScroll = top + L.rowH - L.view.h + 1;
+}
+function shipsLayout() {
+  const w = Math.min(W - 8, 280), h = 30 + 30 + SHIPS.length * 38 + 22;
+  const P = center(w, h);
+  const threat = { x: P.x + 6, y: P.y + 24, w: P.w - 12, h: 26 };
+  const rows = SHIPS.map((s, i) => ({ x: P.x + 6, y: P.y + 54 + i * 38, w: P.w - 12, h: 34 }));
+  const by = P.y + 56 + SHIPS.length * 38;
+  const skins = { x: P.x + P.w / 2 - 84 | 0, y: by, w: 80, h: 16 }, back = { x: P.x + P.w / 2 + 4 | 0, y: by, w: 80, h: 16 };
+  return { P, rows, back, skins, threat };
+}
+function setThreat(d) {
+  const v = Math.min(meta.threatMax || 0, Math.max(0, (meta.threat || 0) + d));
+  if (v === meta.threat) { sfx.denied(); return; }
+  meta.threat = v; saveBest(); sfx.select();
+}
+function missionsLayout() {
+  const rowH = MISSIONS.length > 12 ? 12 : 15, w = Math.min(W - 8, 310), h = 28 + MISSIONS.length * rowH + 22;
+  const P = center(w, h);
+  const back = { x: P.x + P.w / 2 - 40 | 0, y: P.y + 26 + MISSIONS.length * rowH, w: 80, h: 16 };
+  return { P, rowH, back };
+}
+
+// ------------------------------------------------------------ the run
+function updatePlay() {
+  const [mx, my] = moveVector(), sp = (1.5 + S.L[5] * .25) * S.spdMul;
+  S.px = Math.max(0, Math.min(W - 16, S.px + mx * sp));
+  S.py = Math.max(12, Math.min(H - 22, S.py + my * sp));
+  if (S.inv) S.inv--;
+  if (S.shake) S.shake--;
+  S.frames++;
+  const t = secs();
+  if (S.frames % 30 === 0) checkMissions();
+  if (S.frames % 300 === 0) saveLive();
+  // Modifiers for this frame: relics, power-ups and Overdrive.
+  const overdrive = S.ultT > 0 && S.ship === 0;
+  S.cdMod = (hasRelic(5) ? .85 : 1) * (S.power.over ? .5 : 1) * (overdrive ? .5 : 1);
+  S.dmgNow = S.dmgMul * (hasRelic(1) ? 2 : 1) * (overdrive ? 1.5 : 1);
+  for (const k in S.power) if (--S.power[k] <= 0) delete S.power[k];
+  const frozen = S.power.warp && (S.frames & 1);   // Time Warp: enemies move every other frame
+  if (S.ultBanner) S.ultBanner--;
+  if (S.victoryT && --S.victoryT === 0) { state = 'victory'; victorySel = 0; joy = null; saveLive(); return; }
+  // Sectors change every three minutes.
+  const sec = Math.floor(S.frames / SECTOR_LEN) % SECTORS.length;
+  if (sec !== S.sector) { S.sector = sec; S.secBanner = 220; sfx.warn(); }
+  if (S.secBanner) S.secBanner--;
+  if (S.sector === 3 && S.frames % 200 === 0) for (let k = 0; k < 3; k++) {
+    const e = spawnEnemy(rnd(4) ? 'rock' : 'iron'); if (e) { e.vx = (rnd(2) ? 1 : -1) * (.3 + rnd(40) / 100); e.vy *= 1.2; }
+  }
+  if (S.sector === 2 && !rnd(150)) S.ionFlash = 6;
+  if (S.ionFlash) S.ionFlash--;
+  // Ultimate effects
+  if (S.ultT > 0) {
+    S.ultT--;
+    const cx = S.px + 8, cy = S.py + 8;
+    if (S.ship === 1) {
+      for (const e of S.en) if (!e.dead && !e.ultcd && (ecx(e) - cx) ** 2 + (ecy(e) - cy) ** 2 < (30 + e.s / 2) ** 2) { e.ultcd = 15; damage(e, 10, 'ULTIMATE'); }
+      for (const b of S.eb) if ((b.x - cx) ** 2 + (b.y - cy) ** 2 < 32 * 32) b.dead = true;
+    } else if (S.ship === 2 && S.ultT % 8 === 0) {
+      const live = S.en.filter(e => !e.dead && e.y > -8 && e.y < H && e.x > -8 && e.x < W);
+      for (let k = 0; k < 4 && live.length; k++) {
+        const e = live.splice(rnd(live.length), 1)[0];
+        S.bolts.push({ x1: ecx(e) + rnd(30) - 15, y1: 0, x2: ecx(e), y2: ecy(e), t: 9 }); damage(e, 12, 'ULTIMATE');
+      }
+      sfx.zap();
+    }
+  }
+
+  // Boss every two minutes, announced by a warning; Mothership and Hive Queen take turns.
+  const boss = S.en.find(e => e.type === 'boss' && !e.dead);
+  if (!S.endless && !S.finalSpawned) {   // the Dreadnought at 10:00; no regular boss in the 40 s before it
+    if (S.frames >= FINAL_AT && !boss && !S.warn) { S.warn = 180; S.warnFinal = true; S.nextBoss = Infinity; sfx.warn(); }
+    else if (S.nextBoss !== Infinity && S.nextBoss > FINAL_AT - 40 * 60) S.nextBoss = Infinity;
+  }
+  if (!boss && !S.warn && S.frames >= S.nextBoss) { S.warn = 150; S.nextBoss = Infinity; sfx.warn(); }
+  if (S.warn && --S.warn === 0) { if (S.warnFinal) { S.warnFinal = false; spawnFinal(); } else spawnBoss(); }
+  if (--S.spawn <= 0) {
+    const rate = 1 + .05 * S.threat + (S.endless ? .1 * Math.max(0, S.frames - FINAL_AT) / 3600 : 0);
+    S.spawn = (Math.max(6, Math.min(40, 40 - t / 6)) + rnd(8)) * (boss || S.warn ? 2.2 : 1) / rate;
+    spawnEnemy();
+    if (t > 120 && rnd(3) === 0) spawnEnemy();
+    if (t > 240 && rnd(3) === 0) spawnEnemy();
+  }
+
+  const shot = (x, y, vx, vy, d, src, extra) => S.shots.push({ x, y, vx, vy, d, src, ...extra });
+  // Blaster (evolves into the Pulse Laser)
+  const bl = S.L[0];
+  if (bl && --S.cdB <= 0) {
+    const laser = S.evo[0];
+    S.cdB = cdScale(laser ? 7 : bl >= 4 ? 9 : bl >= 2 ? 12 : 16);
+    const sh = (x, y, vx) => shot(x, y, vx, laser ? -6 : -5, laser ? 3 : 2, 'BLASTER', laser ? { spr: 'laser', pierce: 3, hit: [] } : {});
+    if (bl >= 3) { sh(S.px + 1, S.py - 4, 0); sh(S.px + 7, S.py - 4, 0); } else sh(S.px + 4, S.py - 6, 0);
+    if (bl >= 5) { sh(S.px, S.py, -1); sh(S.px + 8, S.py, 1); }
+    sfx.shot();
+  }
+  // Rear Gun (evolves into Afterburner)
+  const rl = S.L[9];
+  if (rl && --S.cdR <= 0) {
+    const ab = S.evo[5];
+    // Auto-aimed, so per-shot damage and fire rate stay below the Blaster's at every level.
+    S.cdR = cdScale(ab ? 9 : rl >= 2 ? 14 : 18);
+    const d = ab ? 2.5 : rl >= 4 ? 1.75 : 1.25, extra = ab ? { spr: 'down', pierce: 2, hit: [] } : { spr: 'down' };
+    // Aims at the nearest enemy beside or behind the ship; fires straight back if there is none.
+    // Enemies beside or behind count as half as far away, so the gun prefers them.
+    let a0 = Math.PI / 2, bd = 1e9;
+    for (const e of S.en) if (!e.dead && !immune(e)) {
+      const d2 = ((ecx(e) - S.px - 8) ** 2 + (ecy(e) - S.py - 8) ** 2) * (ecy(e) > S.py - 6 ? .25 : 1);
+      if (d2 < bd) { bd = d2; a0 = Math.atan2(ecy(e) - S.py - 8, ecx(e) - S.px - 8); }
+    }
+    const fan = ab || rl >= 5 ? [-.5, -.25, 0, .25, .5] : rl >= 3 ? [-.3, 0, .3] : [0];
+    for (const da of fan) { const a = a0 + da; shot(S.px + 4 + Math.cos(a) * 6, S.py + 4 + Math.sin(a) * 6, Math.cos(a) * 5, Math.sin(a) * 5, d, 'REAR GUN', { ...extra, ang: a, hit: extra.hit ? [] : undefined }); }
+    sfx.shot();
+  }
+  // Missiles (evolve into Swarm)
+  const ml = S.L[1];
+  if (ml && --S.cdM <= 0) {
+    const swarm = S.evo[1];
+    S.cdM = cdScale(swarm ? 32 : ml >= 2 ? 55 : 80);
+    const c = swarm ? 5 : ml >= 5 ? 3 : ml >= 3 ? 2 : 1;
+    for (let i = 0; i < c; i++) {
+      const m = { x: S.px + 8, y: S.py + 4, ang: -Math.PI / 2 + (c === 1 ? 0 : (i * 2 - (c - 1)) * (swarm ? .35 : .49)), spd: 1.5, life: 200 };
+      S.miss.push(m); lockTarget(m, null);
+    }
+  }
+  // Nova (evolves into Supernova)
+  const nl = S.L[3];
+  if (nl && --S.cdN <= 0) {
+    const sn = S.evo[3];
+    S.cdN = cdScale(sn ? 75 : nl >= 4 ? 120 : 170);
+    S.novaR = (30 + nl * 7 + (nl >= 5 ? 14 : 0)) * (sn ? 1.45 : 1) * amp();
+    const dmg = 3 + nl + (nl >= 3 ? 2 : 0) + (sn ? 6 : 0), cx = S.px + 8, cy = S.py + 8;
+    for (const e of S.en) if ((ecx(e) - cx) ** 2 + (ecy(e) - cy) ** 2 < (S.novaR + e.s / 2 - 8) ** 2) damage(e, dmg, 'NOVA');
+    S.novaT = 14; if (sn) S.shake = Math.max(S.shake, 4); sfx.nova();
+  }
+  if (S.novaT) S.novaT--;
+  S.orbA += S.evo[2] ? 6 : S.L[2] >= 5 ? 5 : 3;
+  // Chain Zap (evolves into Tempest)
+  const cl = S.L[8];
+  if (cl && --S.cdC <= 0) {
+    const tp = S.evo[4];
+    S.cdC = cdScale(tp ? 30 : cl >= 2 ? 62 : 75);
+    chainZap(tp ? 8 : [3, 3, 4, 4, 6][cl - 1], tp ? 7 : cl >= 4 ? 5 : 3);
+  }
+  // Mines (evolve into Minefield)
+  const mnl = S.L[10];
+  if (mnl && --S.cdMine <= 0) {
+    const mf = S.evo[6];
+    S.cdMine = cdScale(mf ? 40 : mnl >= 2 ? 70 : 90);
+    const r = (mf ? 44 : mnl >= 5 ? 38 : mnl >= 3 ? 32 : 26) * amp(), d = mf ? 16 : mnl >= 4 ? 12 : 8;
+    // Lobbed toward the nearest enemy, sliding to a stop on its path.
+    let a0 = -Math.PI / 2, bd = 1e9;
+    for (const e of S.en) if (!e.dead) { const d2 = (ecx(e) - S.px - 8) ** 2 + (ecy(e) - S.py - 8) ** 2; if (d2 < bd) { bd = d2; a0 = Math.atan2(ecy(e) - S.py - 8, ecx(e) - S.px - 8); } }
+    const drop = dx => S.mines.length < 24 && S.mines.push({ x: S.px + 8 + dx, y: S.py + 6, vx: Math.cos(a0) * 3, vy: Math.sin(a0) * 3, t: 0, life: 420 * dur(), r, d });
+    if (mf || mnl >= 5) { drop(-7); drop(7); } else drop(0);
+  }
+  // Wingmen (evolve into Squadron)
+  const wl = S.L[11];
+  const nw = S.evo[7] ? 4 : wl ? [1, 1, 2, 2, 3][wl - 1] : 0;
+  const slots = [[-16, 8], [16, 8], [0, 18], [-26, 16]];
+  while (S.wing.length < nw) S.wing.push({ x: S.px, y: S.py + 10 });
+  S.wing.length = nw;
+  S.wing.forEach((w, i) => { w.x += (S.px + slots[i][0] + 4 - w.x) * .15; w.y += (S.py + slots[i][1] + 4 - w.y) * .15; });
+  if (nw && --S.cdW <= 0) {
+    const sq = S.evo[7];
+    S.cdW = cdScale(sq ? 9 : wl >= 2 ? 13 : 18);
+    for (const w of S.wing) shot(w.x, w.y - 6, 0, -5, sq ? 3.5 : wl >= 4 ? 3 : 2, 'WINGMEN', sq ? { spr: 'bullet', pierce: 1, hit: [] } : {});
+  }
+
+  // Plasma Wake (evolves into Solar Wake): burning trail; faster movement makes hotter fire
+  const moved = Math.hypot(S.px - (S.lastPx ?? S.px), S.py - (S.lastPy ?? S.py)); S.lastPx = S.px; S.lastPy = S.py;
+  const pw = S.L[12];
+  if (pw && S.frames % 3 === 0 && S.wake.length < 80) {
+    const sw = S.evo[8], life = (sw ? 110 : pw >= 3 ? 65 : 40) * dur();
+    S.wake.push({ x: S.px + 8, y: S.py + 14, t: life, life, r: (sw ? 11 : pw >= 4 ? 9 : 6) * amp(),
+      d: (sw ? 2 : 1.2) * (pw >= 2 ? 1.25 : 1) * Math.min(2, .5 + moved / 1.5) });
+  }
+  for (const p of S.wake) if (--p.t <= 0) p.dead = true;
+  if (S.wake.length) for (const e of S.en) {
+    if (e.dead) continue;
+    if (e.wakecd) { e.wakecd--; continue; }
+    for (const p of S.wake) if (!p.dead && (ecx(e) - p.x) ** 2 + (ecy(e) - p.y) ** 2 < (p.r + e.s / 2) ** 2) { e.wakecd = S.evo[8] ? 10 : 15; damage(e, p.d, 'PLASMA WAKE'); break; }
+  }
+  // Cryo Beam (evolves into Absolute Zero): slows, stacks into a freeze
+  const cb = S.L[13];
+  if (cb && --S.cdCryo <= 0) {
+    const az = S.evo[9], range = 100 * amp();
+    S.cdCryo = cdScale(az ? 10 : 14);
+    const tg = S.en.filter(e => !e.dead && !immune(e) && e.y > -8).map(e => [e, (ecx(e) - S.px - 8) ** 2 + (ecy(e) - S.py - 8) ** 2])
+      .filter(a => a[1] < range * range).sort((a, b) => a[1] - b[1]).slice(0, az ? 3 : cb >= 4 ? 2 : 1);
+    for (const [e] of tg) {
+      S.beams.push({ e, t: 10 });
+      if (e.type !== 'boss') {
+        e.slowT = 90 * dur(); e.slowK = cb >= 2 ? .35 : .5;
+        if (cb >= 3 && !(e.frozenT > 0) && (e.frost = (e.frost || 0) + 1) >= (az ? 2 : 3)) { e.frost = 0; e.frozenT = 60 * dur(); }
+      }
+      damage(e, (az ? 2.2 : 1.2) + cb * .2, 'CRYO BEAM');
+    }
+  }
+  for (const b of S.beams) if (--b.t <= 0 || b.e.dead) b.dead = true;
+  // Vortex (evolves into Event Horizon): pulls enemies into a clump
+  const vl = S.L[14];
+  if (vl && S.evo[10]) {   // Event Horizon: one field that rides ahead of the ship and pulses
+    let v = S.vort.find(v => v.follow);
+    if (!v) { v = { follow: true, x: S.px + 8, y: S.py - 50, t: 0, life: Infinity }; S.vort.push(v); }
+    v.x += (S.px + 8 - v.x) * .1; v.y += (Math.max(24, S.py - 50) - v.y) * .1; v.R = 64 * amp();
+    if (--S.cdVort <= 0) { S.cdVort = cdScale(240); S.blasts.push({ x: v.x, y: v.y, r: 36 * amp(), d: 10, src: 'VORTEX' }); S.shake = Math.max(S.shake, 4); sfx.boom(); }
+  } else if (vl && --S.cdVort <= 0) {
+    S.cdVort = cdScale(vl >= 2 ? 260 : 300);
+    let tx = S.px + 8, ty = S.py - 70, bd = 1e9;   // thrown at the nearest enemy
+    for (const e of S.en) if (!e.dead && e.type !== 'boss' && e.y > 0) { const d2 = (ecx(e) - S.px - 8) ** 2 + (ecy(e) - S.py - 8) ** 2; if (d2 < bd) { bd = d2; tx = ecx(e); ty = ecy(e); } }
+    S.vort.push({ x: S.px + 8, y: S.py + 4, tx, ty: Math.max(16, ty), t: 0, life: (vl >= 2 ? 180 : 120) * dur(), R: (vl >= 3 ? 55 : 40) * amp() });
+  }
+  for (const v of S.vort) {
+    v.t++;
+    if (!v.follow && v.t < 24) { v.x += (v.tx - v.x) * .15; v.y += (v.ty - v.y) * .15; }
+    const core = S.evo[10] || vl >= 4;
+    for (const e of S.en) {
+      if (e.dead || e.type === 'boss') continue;
+      const dx = v.x - ecx(e), dy = v.y - ecy(e), d = Math.hypot(dx, dy);
+      if (d < v.R && d > 2) { const f = 1.1 * (1 - d / v.R) + .25; e.x += dx / d * f; e.y += dy / d * f; }
+      if (core && d < 12 && S.frames % 10 === 0) damage(e, S.evo[10] ? 2.5 : 1.5, 'VORTEX');
+    }
+    if (S.evo[10]) for (const b of S.eb) if ((b.x - v.x) ** 2 + (b.y - v.y) ** 2 < v.R * v.R) { b.x -= b.vx * S.ebSpd * .5; b.y -= b.vy * S.ebSpd * .5; }
+    if (v.t >= v.life) {
+      v.dead = true;
+      if (vl >= 5) { S.blasts.push({ x: v.x, y: v.y, r: v.R * .6, d: 10, src: 'VORTEX' }); S.shake = Math.max(S.shake, 4); sfx.boom(); }
+    }
+  }
+  // Razor Disc (evolves into Sawstorm): saws that bounce off the screen edges and enemies
+  const rd = S.L[15];
+  if (rd) {
+    const ss = S.evo[11], want = ss ? 3 : rd >= 3 ? 2 : 1, spd = ss ? 3.6 : rd >= 4 ? 3.2 : 2.5;
+    const bounces = ss || rd >= 5 ? Infinity : rd >= 2 ? 5 : 3, dd = ss ? 7 : rd >= 4 ? 5.5 : 4;
+    const launch = c => { const a = -Math.PI / 2 + (rnd(100) / 100 - .5) * 1.6; c.vx = Math.cos(a) * spd; c.vy = Math.sin(a) * spd; c.t = 0; };
+    if (S.discs.length < want && --S.cdDisc <= 0) {
+      S.cdDisc = cdScale(45);
+      const c = { x: S.px + 8, y: S.py + 2, b: bounces, spin: 0 }; launch(c); S.discs.push(c);
+    }
+    for (const c of S.discs) {
+      c.t++; c.spin += .45;
+      if (c.b !== Infinity && bounces === Infinity) c.b = Infinity;   // upgraded mid-flight
+      const back = ss && c.t % 180 > 150;   // Sawstorm discs fly home, slicing through everything
+      if (back) {
+        const dx = S.px + 8 - c.x, dy = S.py + 8 - c.y, d = Math.hypot(dx, dy) || 1;
+        c.vx = dx / d * spd * 1.2; c.vy = dy / d * spd * 1.2;
+        if (d < 10) launch(c);
+      } else { const v = Math.hypot(c.vx, c.vy) || 1; c.vx *= spd / v; c.vy *= spd / v; }
+      c.x += c.vx; c.y += c.vy;
+      if (c.x < 4 || c.x > W - 4 || c.y < 4 || c.y > H - 4) {
+        if (c.b > 0 && !back) {
+          if (c.x < 4 || c.x > W - 4) c.vx = -c.vx;
+          if (c.y < 4 || c.y > H - 4) c.vy = -c.vy;
+          c.x = Math.max(4, Math.min(W - 4, c.x)); c.y = Math.max(4, Math.min(H - 4, c.y)); c.b--;
+        } else if (c.x < -10 || c.x > W + 10 || c.y < -10 || c.y > H + 10) c.dead = true;
+      }
+      for (const e of S.en) if (!e.dead && !immune(e) && !(e.disccd > S.frames) && Math.abs(ecx(e) - c.x) < e.s / 2 + 5 && Math.abs(ecy(e) - c.y) < e.s / 2 + 5) {
+        e.disccd = S.frames + 12;
+        damage(e, dd, 'RAZOR DISC');
+        if (!back && c.b > 0) { const dx = c.x - ecx(e), dy = c.y - ecy(e), d = Math.hypot(dx, dy) || 1; c.vx = dx / d * spd; c.vy = dy / d * spd; c.b--; }
+        break;
+      }
+    }
+  }
+
+  // Shots (some pierce)
+  for (const s of S.shots) {
+    s.x += s.vx; s.y += s.vy;
+    if (s.y < -8 || s.y > H + 8 || s.x < -8 || s.x > W) { s.dead = true; continue; }
+    for (const e of S.en) {
+      if (e.dead || immune(e) || (s.hit && s.hit.includes(e))) continue;
+      if (s.x + 6 > e.x + 1 && s.x + 2 < e.x + e.s - 1 && s.y + 7 > e.y + 1 && s.y < e.y + e.s - 1) {
+        damage(e, s.d, s.src);
+        if (s.pierce > 0) { s.pierce--; s.hit.push(e); continue; }
+        s.dead = true; break;
+      }
+    }
+  }
+  // Missiles
+  const mdmg = S.evo[1] ? 8 : S.L[1] >= 4 ? 7 : 4;
+  for (const m of S.miss) {
+    if (--m.life <= 0) { m.dead = true; S.booms.push({ x: m.x - 8, y: m.y - 8, t: 12 }); continue; }
+    if (!m.tgt || m.tgt.dead) lockTarget(m, null);          // target destroyed by something else
+    if (m.tgt) {
+      const dx = ecx(m.tgt) - m.x, dy = ecy(m.tgt) - m.y;
+      let diff = Math.atan2(dy, dx) - m.ang;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));      // wrap to -pi..pi
+      m.ang += Math.max(-MISSILE_TURN, Math.min(MISSILE_TURN, diff));
+      const d2 = dx * dx + dy * dy;
+      if (d2 < m.best) { m.best = d2; m.recede = 0; }
+      else if (m.best < (12 + m.tgt.s) ** 2 && ++m.recede > 6) lockTarget(m, m.tgt);   // missed
+    }
+    m.spd = Math.min(MISSILE_SPD_MAX, m.spd + .0625);
+    m.x += Math.cos(m.ang) * m.spd; m.y += Math.sin(m.ang) * m.spd;
+    if (S.frames % 2 === 0 && S.trails.length < 260) S.trails.push({ x: m.x - Math.cos(m.ang) * 4, y: m.y - Math.sin(m.ang) * 4, t: 16 });
+    if (m.x < -40 || m.x > W + 40 || m.y < -40 || m.y > H + 40) { m.dead = true; continue; }
+    for (const e of S.en) if (!e.dead && !immune(e) && m.x > e.x - 1 && m.x < e.x + e.s + 1 && m.y > e.y - 1 && m.y < e.y + e.s + 1) {
+      m.dead = true; S.booms.push({ x: m.x - 8, y: m.y - 8, t: 12 }); damage(e, m.ult ? 10 : mdmg, m.ult ? 'ULTIMATE' : 'MISSILES'); break;
+    }
+  }
+  // Mines arm after a moment, then blow when anything comes close
+  for (const m of S.mines) {
+    m.t++; m.x += m.vx; m.y += m.vy; m.vx *= .92; m.vy *= .92;
+    if (m.t > m.life) { detonate(m); continue; }
+    if (m.t > 20 && S.en.some(e => !e.dead && !immune(e) && (ecx(e) - m.x) ** 2 + (ecy(e) - m.y) ** 2 < (18 + e.s / 2) ** 2)) detonate(m);
+  }
+
+  // Enemies
+  const pcx = S.px + 8, pcy = S.py + 8, norb = orbCount();
+  const orbs = []; for (let i = 0; i < norb; i++) orbs.push(orbPos(i));
+  const odmg = S.evo[2] ? 4 : S.L[2] >= 5 ? 3 : 2, ds = (150 + Math.min(300, t) / 2) / 256 * (1 + .03 * S.threat);
+  for (const e of S.en) {
+    if (e.dead) continue;
+    if (e.flash) e.flash--;
+    if (e.sflash) e.sflash--;
+    if (e.hitcd) e.hitcd--;
+    if (e.ultcd) e.ultcd--;
+    if ((S.frames + (e.x | 0)) % 12 === 0) flushNum(e);
+    if (e.slowT > 0) e.slowT--;
+    const sk = e.slowT > 0 ? e.slowK : 1;
+    if (frozen) {}
+    else if (e.frozenT > 0 && e.type !== 'boss') e.frozenT--;
+    else if (e.type === 'boss') updateBoss(e);
+    else if (e.type === 'dart') {
+      e.t++;
+      if (e.phase === 'enter') {               // 1. spin in on a curved path, slowing as it arrives
+        const p = Math.min(1, e.t / DART_ENTER), k = 1 - (1 - p) ** 3;
+        const dx = e.hx - e.sx, dy = e.hy - e.sy, len = Math.hypot(dx, dy) || 1, bow = Math.sin(p * Math.PI) * e.curl;
+        e.x = e.sx + dx * k - dy / len * bow; e.y = e.sy + dy * k + dx / len * bow;
+        e.rot += .55 * (1 - p) + .08;
+        if (p >= 1) { e.phase = 'aim'; e.t = 0; }
+      } else if (e.phase === 'aim') {          // 2. stop and turn to face the player
+        const want = Math.atan2(pcy - ecy(e), pcx - ecx(e));
+        let d = want - e.rot; d = Math.atan2(Math.sin(d), Math.cos(d));
+        e.rot += Math.max(-.16, Math.min(.16, d));
+        if (e.t >= DART_TRACK) { e.phase = 'lock'; e.t = 0; sfx.lock(); }
+      } else if (e.phase === 'lock') {         // 3. direction frozen: a short tell before the charge
+        if (e.t >= DART_LOCK) { const v = 4.2 * (e.affix === 'fast' ? 1.3 : 1); e.vx = Math.cos(e.rot) * v; e.vy = Math.sin(e.rot) * v; e.phase = 'dash'; sfx.dash(); }
+      } else {                                 // 4. straight charge, no steering
+        e.x += e.vx * sk; e.y += e.vy * sk;
+        if (e.y > H + 8 || e.y < -24 || e.x < -24 || e.x > W + 8) { e.dead = true; continue; }
+      }
+    } else if (e.type === 'turret') {
+      if (e.y < e.stopY || e.t > 420) e.y += e.t > 420 ? .4 : e.vy;
+      else { e.t++; if (e.t % 80 === 40) aimedShot(ecx(e), ecy(e) + 6, 1.4); }
+      if (e.t > 420) e.t++;
+      if (e.y > H + 4) { e.dead = true; continue; }
+    } else {
+      if (e.type === 'drone' || e.type === 'shield') {
+        const k = (e.elite ? .8 : e.type === 'shield' ? .85 : 1) * (e.affix === 'fast' ? 1.6 : 1);
+        e.vx += pcx - 8 > e.x ? .047 : -.047; e.vy += pcy - 8 > e.y ? .047 : -.047;
+        e.vx = Math.max(-ds * k, Math.min(ds * k, e.vx)); e.vy = Math.max(-ds * k, Math.min(ds * k, e.vy));
+      }
+      e.x += e.vx * sk; e.y += e.vy * sk;
+      if (e.type !== 'drone' && e.type !== 'shield' && (e.y > H + 4 || e.x < -24 || e.x > W + 8)) { e.dead = true; continue; }
+    }
+    if (!e.hitcd) for (const [ox, oy] of orbs) if (Math.abs(ox + 4 - ecx(e)) < 3 + e.s / 2 && Math.abs(oy + 4 - ecy(e)) < 3 + e.s / 2) { e.hitcd = 10; damage(e, odmg, 'ORBITERS'); break; }
+    if (e.dead) continue;
+    if (!S.inv && S.hp > 0 && Math.abs(ecx(e) - pcx) < e.s / 2 + 3 && Math.abs(ecy(e) - pcy) < e.s / 2 + 3) {
+      if (e.type === 'boss') damage(e, 10); else if (e.type === 'iron' || e.elite || e.type === 'turret' || e.affix === 'armored') damage(e, 4); else if (!immune(e)) killEnemy(e);
+      hurt();
+      if (S.hp <= 0) return;
+    }
+  }
+
+  // Enemy bullets (Aegis orbs block them)
+  for (const b of S.eb) {
+    if (!frozen) { b.x += b.vx * S.ebSpd; b.y += b.vy * S.ebSpd; }
+    if (b.x < -8 || b.x > W + 8 || b.y < -8 || b.y > H + 8) { b.dead = true; continue; }
+    if (S.evo[2] && orbs.some(([ox, oy]) => Math.abs(ox + 4 - b.x) < 6 && Math.abs(oy + 4 - b.y) < 6)) { b.dead = true; continue; }
+    if (!S.inv && Math.abs(b.x - pcx) < 4 && Math.abs(b.y - pcy) < 4) { b.dead = true; hurt(); if (S.hp <= 0) return; }
+  }
+
+  // Blasts: Chain Reactor kills, Thorn Plating hits and volatile enemies
+  const blasts = S.blasts; S.blasts = [];
+  for (const b of blasts) {
+    for (let k = 0; k < (b.r > 30 ? 4 : 2); k++) S.booms.push({ x: b.x - 8 + rnd(b.r) - b.r / 2, y: b.y - 8 + rnd(b.r) - b.r / 2, t: 12 });
+    if (b.d) for (const e of S.en) if (!e.dead && (ecx(e) - b.x) ** 2 + (ecy(e) - b.y) ** 2 < (b.r + e.s / 2) ** 2) {
+      if (b.freeze && e.type !== 'boss' && !immune(e)) e.frozenT = Math.max(e.frozenT || 0, b.freeze);
+      damage(e, b.d, b.src);
+    }
+    if (b.hurts && !S.inv && (pcx - b.x) ** 2 + (pcy - b.y) ** 2 < (b.r - 6) ** 2) { hurt(); if (S.hp <= 0) return; }
+  }
+
+  // Pickups: gems, scrap and supply crates all feel the magnet
+  const mr = S.power.vac ? 9999 : (28 + S.L[6] * 14) * S.magMul * (hasRelic(4) ? 2 : 1) * (S.sector === 2 ? .45 : 1);
+  const pull = (o, size) => {
+    const dx = pcx - o.x - size / 2, dy = pcy - o.y - size / 2;
+    if (dx * dx + dy * dy < mr * mr) { const d = Math.hypot(dx, dy) || 1, v = S.power.vac ? 7 : 3.2; o.x += dx / d * v; o.y += dy / d * v; }
+    else o.y += .16;
+    if (o.y > H + 10) o.dead = true;
+    return Math.abs(dx) < 9 + size / 4 && Math.abs(dy) < 9 + size / 4;
+  };
+  for (const g of S.gems) if (pull(g, 8)) { g.dead = true; addXp(g.big ? 4 : 1); S.score += 2; sfx.gem(); }
+  for (const b of S.bits) if (pull(b, 8)) { b.dead = true; S.scrap += hasRelic(6) ? 2 : 1; sfx.bit(); }
+  let crate = false, cache = false;
+  for (const c of S.crates) if (pull(c, 16)) { c.dead = true; crate = true; }
+  for (const c of S.caches) if (pull(c, 16)) { c.dead = true; cache = true; }
+  for (const p of S.powerups) { if (++p.t > 600) p.dead = true; else if (pull(p, 8)) { p.dead = true; activatePower(p.k); } }
+  for (const b of S.booms) if (--b.t <= 0) b.dead = true;
+  for (const p of S.trails) if (--p.t <= 0) p.dead = true;
+  for (const b of S.bolts) if (--b.t <= 0) b.dead = true;
+  for (const n of S.nums) if (--n.t <= 0) n.dead = true;
+  for (const b of S.banners) if (--b.t <= 0) b.dead = true;
+  for (const k of ['shots', 'miss', 'en', 'gems', 'booms', 'trails', 'eb', 'bits', 'crates', 'mines', 'bolts', 'nums', 'banners', 'caches', 'powerups', 'wake', 'beams', 'vort', 'discs']) S[k] = S[k].filter(o => !o.dead);
+
+  if (state !== 'play') return;
+  if (crate) openLevelUp('crate');
+  else if (cache) openRelic();
+  else if (S.pending > 0) {
+    if (upgradesLeft()) openLevelUp('level');
+    else {   // everything is maxed: take a small bonus without stopping the action
+      S.hp = Math.min(S.maxhp, S.hp + S.pending); S.score += 250 * S.pending; S.pending = 0;
+      S.nums.push({ x: S.px + 8, y: S.py - 6, v: 'MAX LEVEL +1 HP', t: 50, always: true }); sfx.gem();
+    }
+  }
+}
+const upgradesLeft = () => rollChoices('level').some(id => id !== REPAIR);
+
+// ------------------------------------------------------------ layout of menus
+const center = (w, h) => ({ x: (W - w) / 2 | 0, y: (H - h) / 2 | 0, w, h });
+const PANEL = () => center(Math.min(240, W - 12), 194);
+const cardRect = i => { const P = PANEL(); return { x: P.x + 10, y: P.y + 30 + i * 46, w: P.w - 20, h: 40 }; };
+const footRect = j => { const P = PANEL(), bw = (P.w - 28) / 3 | 0; return { x: P.x + 10 + j * (bw + 4), y: P.y + 172, w: bw, h: 16 }; };
+const rerollRect = () => footRect(2);
+const inRect = (p, r) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+
+function menuNav(n, sel) {
+  if (hit('u')) { sfx.select(); return (sel + n - 1) % n; }
+  if (hit('d')) { sfx.select(); return (sel + 1) % n; }
+  return sel;
+}
+function step() {
+  tick++;
+  if (toast && --toast.t <= 0) toast = null; sfxBudget = 3;
+  readInput();
+  const tapList = taps; taps = [];
+  switch (state) {
+    case 'splash':
+      if (hit('a') || hit('start')) launchGame();
+      break;
+    case 'title': {
+      // grid moves: START <-> top row; left/right switch column; up/down switch row
+      const s0 = titleSel;
+      if (hit('u')) titleSel = titleSel <= 2 ? 0 : titleSel - 2;
+      if (hit('d')) titleSel = titleSel === 0 ? 1 : titleSel + 2 <= TITLE_N ? titleSel + 2 : titleSel;
+      if ((hit('l') || hit('r')) && titleSel > 0) titleSel += titleSel % 2 ? 1 : -1;
+      if (titleSel !== s0) sfx.select();
+      if (hit('a')) { if (titleSel === 0) openShips(); else titleButtons()[titleSel - 1].act(); break; }
+      if (hit('start')) { openShips(); break; }
+      if (tapList.some(p => inRect(p, titleStart()))) openShips();
+      break;
+    }
+    case 'ships': {
+      const L = shipsLayout(), n = SHIPS.length;
+      shipSel = menuNav(n + 2, shipSel);
+      if (shipSel < n) lastShip = shipSel;
+      const go = i => { if (i === n + 1) state = 'title'; else if (i === n) openSkins(lastShip); else if (shipUnlocked(i)) startRun(i); else { say('LOCKED', '#ff7090'); sfx.denied(); } };
+      if (hit('a')) go(shipSel);
+      if (shipSel >= n && (hit('l') || hit('r'))) { shipSel = shipSel === n ? n + 1 : n; sfx.select(); }
+      else { if (hit('l')) setThreat(-1); if (hit('r')) setThreat(1); }
+      if (hit('rr')) openSkins(lastShip);
+      if (hit('b') || hit('start')) state = 'title';
+      for (const p of tapList) {
+        if (inRect(p, L.back)) { state = 'title'; break; }
+        if (inRect(p, L.skins)) { openSkins(lastShip); break; }
+        if (inRect(p, L.threat)) { setThreat(p.x < L.threat.x + L.threat.w / 2 ? -1 : 1); break; }
+        const i = L.rows.findIndex(r => inRect(p, r));
+        if (i >= 0) { shipSel = i; go(i); break; }
+      }
+      break;
+    }
+    case 'codex': stepCodex(tapList); break;
+    case 'skins': {
+      const L = skinsLayout(), n = SKINS.length, c = L.cols, s0 = skinSel;
+      if (skinSel < n) {
+        if (hit('l') && skinSel % c > 0) skinSel--;
+        if (hit('r') && skinSel % c < c - 1 && skinSel + 1 < n) skinSel++;
+        if (hit('u') && skinSel >= c) skinSel -= c;
+        if (hit('d')) skinSel = skinSel + c < n ? skinSel + c : Math.floor(skinSel / c) < Math.floor((n - 1) / c) ? n - 1 : n;
+      } else if (hit('u')) skinSel = n - 1;
+      if (skinSel !== s0) sfx.select();
+      if (skinSel < n && skinUnlocked(skinSel) && !meta.seen.includes(SKINS[skinSel].id)) { meta.seen.push(SKINS[skinSel].id); saveBest(); }
+      if (hit('a')) { if (skinSel === n) state = skinFrom; else equipSkin(skinSel); }
+      if (hit('b') || hit('start')) state = skinFrom;
+      for (const p of tapList) {
+        if (inRect(p, L.back)) { state = skinFrom; break; }
+        const k = L.tiles.findIndex(r => inRect(p, r));
+        if (k >= 0) { skinSel = k; equipSkin(k); break; }
+      }
+      break;
+    }
+    case 'settings': {
+      const L = settingsLayout(), n = SETTING_ROWS.length;
+      setSel = menuNav(n + 1, setSel);
+      const change = (i, d) => { SETTING_ROWS[i].cycle(d); saveBest(); sfx.select(); };
+      if (setSel < n && hit('l')) change(setSel, -1);
+      if (setSel < n && hit('r')) change(setSel, 1);
+      if (hit('a')) { if (setSel === n) state = setFrom; else change(setSel, 1); }
+      if (hit('b') || hit('start')) state = setFrom;
+      for (const p of tapList) {
+        if (inRect(p, L.back)) { state = setFrom; break; }
+        const i = L.rows.findIndex(r => inRect(p, r));
+        if (i >= 0) { setSel = i; change(i, 1); break; }
+      }
+      break;
+    }
+    case 'records': {
+      const L = recordsLayout(), n = history.length;
+      if (hit('u') && recSel > 0) { recSel--; sfx.select(); }
+      if (hit('d') && recSel < n - 1) { recSel++; sfx.select(); }
+      if (hit('a') && n) { state = 'record'; sfx.select(); }
+      if (hit('b') || hit('start')) state = 'title';
+      for (const p of tapList) {
+        if (inRect(p, L.back)) { state = 'title'; break; }
+        if (inRect(p, L.prev)) { recTop = Math.max(0, recTop - L.rows); recSel = recTop; break; }
+        if (inRect(p, L.next)) { if (recTop + L.rows < n) recTop += L.rows; recSel = recTop; break; }
+        const i = Math.floor((p.y - L.listY) / L.rowH);
+        if (p.x >= L.P.x && p.x < L.P.x + L.P.w && i >= 0 && i < L.rows && recTop + i < n) { recSel = recTop + i; state = 'record'; sfx.select(); break; }
+      }
+      if (recSel < recTop) recTop = recSel;
+      if (recSel >= recTop + L.rows) recTop = recSel - L.rows + 1;
+      break;
+    }
+    case 'record': {
+      const L = recordLayout();
+      if (hit('a') || hit('b') || hit('start')) state = 'records';
+      if (hit('u') && recSel > 0) recSel--;
+      if (hit('d') && recSel < history.length - 1) recSel++;
+      for (const p of tapList) if (inRect(p, L.back)) { state = 'records'; break; }
+      break;
+    }
+    case 'missions': {
+      const L = missionsLayout();
+      if (hit('a') || hit('b') || hit('start')) state = 'title';
+      for (const p of tapList) if (inRect(p, L.back)) state = 'title';
+      break;
+    }
+    case 'hangar': {
+      const L = hangarLayout(), n = META.length;
+      if (resetArm && --resetArm === 0 && toast) toast = null;
+      const hs0 = hangarSel;
+      hangarSel = menuNav(n + 3, hangarSel);
+      if (hangarSel >= n && hit('l')) { hangarSel = hangarSel === n ? n + 2 : hangarSel - 1; sfx.select(); }
+      if (hangarSel >= n && hit('r')) { hangarSel = hangarSel === n + 2 ? n : hangarSel + 1; sfx.select(); }
+      if (hangarSel !== n + 1) resetArm = Math.min(resetArm, 1);   // moving away cancels the reset prompt
+      if (hangarSel !== hs0) { hangarTapped = -1; if (hangarSel < n) hangarReveal(hangarSel); }
+      const act = i => {
+        if (i < n) { if (hangarSell) sellMeta(i); else buyMeta(i); }
+        else if (i === n) { hangarSell = !hangarSell; sfx.select(); }
+        else if (i === n + 1) resetMeta();
+        else state = 'title';
+      };
+      if (hit('a')) act(hangarSel);
+      if (hit('rr') && hangarSel < n) sellMeta(hangarSel);
+      if (hit('start') || hit('b')) state = 'title';
+      for (const p of tapList) {
+        const b = L.btns.findIndex(r => inRect(p, r));
+        if (b >= 0) { hangarSel = n + b; act(n + b); break; }
+        // Touch: the first tap selects an upgrade, a second tap on it buys (or sells)
+        const i = inRect(p, L.view) ? L.rows.findIndex(r => inRect(p, r)) : -1;
+        if (i >= 0) {
+          if (hangarTapped === i || inputMode !== 'touch') { hangarSel = i; act(i); }
+          else { hangarSel = i; sfx.select(); toast = null; }
+          hangarTapped = i; hangarReveal(i);
+        }
+      }
+      break;
+    }
+    case 'play':
+      if (hit('start') || tapList.some(pauseHit)) { pauseGame(); break; }
+      if (hit('ult') || tapList.some(p => inRect(p, ultRect()))) triggerUlt();
+      updatePlay();
+      break;
+    case 'victory': {
+      const L = victoryLayout();
+      if (hit('l') || hit('r') || hit('u') || hit('d')) { victorySel = 1 - victorySel; sfx.select(); }
+      if (hit('a')) { victoryAct(victorySel); break; }
+      for (const p of tapList) { const i = L.btns.findIndex(b => inRect(p, b)); if (i >= 0) { victoryAct(i); break; } }
+      break;
+    }
+    case 'levelup':
+      if (menuDelay > 0) { menuDelay--; break; }
+    {
+      // cursor: 0..n-1 are cards, n+0..n+2 the footer buttons (skip, banish, reroll)
+      const nc = choices.length, foot = [0, 1, 2].filter(footOn), c0 = cursor;
+      if (cursor >= nc && !foot.includes(cursor - nc)) cursor = foot.length ? nc + foot[0] : 0;
+      if (luBan) {
+        cursor = Math.min(cursor, nc - 1);
+        if (hit('u')) cursor = (cursor + nc - 1) % nc;
+        if (hit('d')) cursor = (cursor + 1) % nc;
+      } else if (cursor < nc) {
+        if (hit('u')) cursor = cursor > 0 ? cursor - 1 : foot.length ? nc + foot[foot.length - 1] : nc - 1;
+        if (hit('d')) cursor = cursor < nc - 1 ? cursor + 1 : foot.length ? nc + (foot.includes(2) ? 2 : foot[0]) : 0;
+      } else {
+        const k = foot.indexOf(cursor - nc);
+        if (hit('l')) cursor = nc + foot[(k + foot.length - 1) % foot.length];
+        if (hit('r')) cursor = nc + foot[(k + 1) % foot.length];
+        if (hit('u')) cursor = nc - 1;
+        if (hit('d')) cursor = 0;
+      }
+      if (cursor !== c0) sfx.select();
+      const foot1 = j => { if (j === 0) skipChoice(); else if (j === 1) { luBan = !luBan; if (luBan) cursor = 0; sfx.select(); } else reroll(true); };
+      if (luBan && (hit('b') || hit('ban'))) { luBan = false; sfx.select(); break; }
+      if (hit('rr')) { reroll(false); break; }
+      if (hit('ban') && canBanish()) { luBan = true; cursor = Math.min(cursor, nc - 1); sfx.select(); break; }
+      if (hit('a') || hit('start')) {
+        if (cursor >= nc) foot1(cursor - nc);
+        else if (luBan) banishChoice(cursor);
+        else applyChoice(choices[cursor]);
+        break;
+      }
+      for (const p of tapList) {
+        const j = [0, 1, 2].find(j => footOn(j) && inRect(p, footRect(j)));
+        if (j !== undefined) { foot1(j); break; }
+        const i = choices.findIndex((_, i) => inRect(p, cardRect(i)));
+        if (i >= 0) { cursor = i; if (luBan) banishChoice(i); else applyChoice(choices[i]); break; }
+      }
+      break;
+    }
+    case 'confirm': {
+      const L = confirmLayout();
+      if (hit('l') || hit('r') || hit('u') || hit('d')) { confirmSel = 1 - confirmSel; sfx.select(); }
+      if (hit('b') || hit('start')) { state = 'pause'; break; }
+      if (hit('a')) { confirmAct(confirmSel); break; }
+      for (const p of tapList) { const i = L.btns.findIndex(b => inRect(p, b)); if (i >= 0) { confirmAct(i); break; } }
+      break;
+    }
+    case 'pause': {
+      const L = pauseLayout();
+      if (hit('l') || hit('u')) { pauseSel = (pauseSel + 2) % 3; sfx.select(); }
+      if (hit('r') || hit('d')) { pauseSel = (pauseSel + 1) % 3; sfx.select(); }
+      if (hit('start') || hit('b')) { state = 'play'; break; }
+      if (hit('a')) { pauseAct(pauseSel); break; }
+      for (const p of tapList) { const i = L.btns.findIndex(b => inRect(p, b)); if (i >= 0) { pauseSel = i; pauseAct(i); break; } }
+      break;
+    }
+    case 'over':
+      for (const k of ['booms', 'nums', 'bolts']) { for (const b of S[k]) if (--b.t <= 0) b.dead = true; S[k] = S[k].filter(b => !b.dead); }
+      if (S.shake) S.shake--;
+      if (overDelay > 0) { overDelay--; break; }
+      if (hit('a') || hit('start') || tapList.length) state = 'title';
+      break;
+  }
+  const sv = state === 'play' || state === 'levelup' || state === 'pause' || state === 'over' ? 1 : .5;
+  for (const s of stars[0]) { s.y += .27 * sv; if (s.y > H) { s.y -= H; s.x = Math.random() * W; } }
+  for (const s of stars[1]) { s.y += .78 * sv; if (s.y > H) { s.y -= H; s.x = Math.random() * W; } }
+}
+
+// ------------------------------------------------------------ drawing
+function panel(r) {
+  ctx.fillStyle = '#141c3cee'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = '#5a6ab0'; ctx.lineWidth = 1; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+}
+function button(r, label, col = '#f4f6ff', on = false) {
+  ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = on ? '#ffd84a' : '#5a6ab0'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+  text(label, r.x + (r.w - tw(label)) / 2 | 0, r.y + (r.h - 7) / 2 | 0, col);
+}
+const ICON_ART = {"wake": {"pal": ["#a01830", "#ff8a2a", "#ffd84a", "#fff2a0"], "rows": ["......3.....", ".....33.....", ".....332....", "....3332..3.", "...23343..3.", "...234433.32", "..2234443322", "..2344443322", "..2344443321", "...234443211", "....2222211.", "............"]}, "cryo": {"pal": ["#2a8cff", "#56d8ff", "#bff6ff", "#ffffff"], "rows": ["............", "......3.....", "...2..3..2..", "....2.3.2...", ".....232....", "......3.....", ".33332423333", "......3.....", ".....232....", "....2.3.2...", "...2..3..2..", "......3....."]}, "vortex": {"pal": ["#4a3a7a", "#a050ff", "#e0b0ff", "#ffffff"], "rows": ["............", "...2222.....", "..2....2....", ".2..33..2.2.", "..2311313...", "2.2.34413.2.", "..2.34413.2.", "..2.3133..2.", "..2.33...2..", "..2..2222...", "...22.......", ".....22....."]}, "razor": {"pal": ["#3a3e4a", "#7a8399", "#c8d0e0", "#ffffff"], "rows": [".....2......", "...222......", "....333322..", ".2.33333322.", ".233444433..", "2233411433..", "..3341143322", "..334444332.", ".22333333.2.", "..223333....", "......222...", "......2....."]}, "amp": {"pal": ["#2a8cff", "#56d8ff", "#ffffff", "#ffffff"], "rows": ["............", "...1....1...", "..1..22..1..", ".1.22..22.1.", ".1.2.33.2.1.", "1.2.3333.2.1", "1.2.3333.2.1", ".1.2.33.2.1.", ".1.22..22.1.", "..1..22..1..", "...1....1...", "............"]}, "fuel": {"pal": ["#1a8a6a", "#50f080", "#a0ff60", "#ffffff", "#5a6274"], "rows": ["............", ".....55.....", "...555555...", "...533335...", "...533335...", "...522225...", "...522425...", "...524225...", "...542225...", "...522225...", "...511115...", "...555555..."]}};
+// 12x12 pixel icons centred on a 16x16 canvas
+const ICONS = Object.fromEntries(Object.entries(ICON_ART).map(([k, v]) => {
+  const c = document.createElement('canvas'); c.width = c.height = 16; const g = c.getContext('2d');
+  v.rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = v.pal[ch - 1]; g.fillRect(x + 2, y + 2, 1, 1); } }));
+  return [k, c];
+}));
+const iconFor = id => id === REPAIR ? SP.ship
+  : id >= EVO ? [SP.laser, SP.missile, SP.orb, SP.spark, SP.zap, SP.bulletDown, SP.mine[0], SP.wing, ICONS.wake, ICONS.cryo, ICONS.vortex, ICONS.razor][id - EVO]
+  : [SP.bullet, SP.missile, SP.orb, SP.spark, SP.ship, SP.ship, SP.gem, SP.gold, SP.zap, SP.bulletDown, SP.mine[0], SP.wing,
+     ICONS.wake, ICONS.cryo, ICONS.vortex, ICONS.razor, ICONS.amp, ICONS.fuel][id];
+function drawBolt(b) {   // jagged lightning between two points
+  const n = 5, pts = [[b.x1, b.y1]];
+  for (let i = 1; i < n; i++) {
+    const k = i / n, j = (b.t & 2 ? 1 : -1) * ((i * 37 + b.t * 13) % 7 - 3);
+    pts.push([b.x1 + (b.x2 - b.x1) * k + j, b.y1 + (b.y2 - b.y1) * k - j * .6]);
+  }
+  pts.push([b.x2, b.y2]);
+  for (const [col, w] of [['#2a8cff', 3], ['#bff6ff', 1]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+  }
+  ctx.lineWidth = 1;
+}
+function drawWorld() {
+  // Plasma Wake fire and Vortex fields sit under everything else
+  for (const p of S.wake) {
+    const k = p.t / p.life, r = Math.max(1, p.r * (.4 + .6 * k)) | 0;
+    ctx.globalAlpha = .3 + .5 * k; ctx.fillStyle = k > .7 ? '#fff2a0' : k > .45 ? '#ffd84a' : k > .2 ? '#ff8a2a' : '#a01830';
+    ctx.fillRect(p.x - r / 2 | 0, p.y - r / 2 | 0, r, r);
+  }
+  ctx.globalAlpha = 1;
+  for (const v of S.vort) {
+    const r0 = 5 + Math.sin(tick / 5);
+    ctx.strokeStyle = '#a050ff40'; ctx.beginPath(); ctx.arc(v.x, v.y, v.R, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 8; i++) {   // motes spiralling in
+      const f = ((tick + i * 9) % 48) / 48, rr = v.R * (1 - f) * .9 + r0, a = i * Math.PI / 4 + f * 3;
+      ctx.fillStyle = i & 1 ? '#e0b0ff' : '#a050ff'; ctx.fillRect(v.x + Math.cos(a) * rr | 0, v.y + Math.sin(a) * rr | 0, 2, 2);
+    }
+    ctx.fillStyle = '#100e1c'; ctx.beginPath(); ctx.arc(v.x, v.y, r0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#c070ff'; ctx.beginPath(); ctx.arc(v.x, v.y, r0 + 1, 0, Math.PI * 2); ctx.stroke();
+  }
+  for (const m of S.mines) ctx.drawImage(SP.mine[m.t > 20 && (m.t >> 3) & 1 ? 1 : 0], m.x - 4 | 0, m.y - 4 | 0);
+  for (const g of S.gems) ctx.drawImage(g.big ? SP.gold : SP.gem, g.x | 0, g.y | 0);
+  for (const b of S.bits) ctx.drawImage(SP.scrap, b.x | 0, b.y | 0);
+  for (const c of S.crates) ctx.drawImage(SP.crate[(tick >> 4) & 1], c.x | 0, c.y | 0);
+  for (const c of S.caches) ctx.drawImage(SP.cache[(tick >> 3) & 1], c.x | 0, c.y | 0);
+  for (const p of S.powerups) if (p.t < 480 || (tick & 4)) {
+    ctx.drawImage(SP.power[p.k], p.x | 0, p.y | 0);
+    if (tick & 16) { const n = POWERS[p.k].name; text(n, p.x + 4 - tw(n) / 2 | 0, p.y - 9 | 0, '#f4f6ff'); }
+  }
+  for (const e of S.en) {
+    if (e.type === 'dart' && (e.phase === 'aim' || e.phase === 'lock')) {   // charge lane: faint while aiming, bright once locked
+      const lock = e.phase === 'lock';
+      if (!lock || (tick & 2)) {
+        const L = Math.hypot(W, H);
+        ctx.strokeStyle = lock ? '#ff3b3bcc' : '#ff3b3b40'; ctx.lineWidth = lock ? 2 : 1;
+        ctx.beginPath(); ctx.moveTo(ecx(e), ecy(e)); ctx.lineTo(ecx(e) + Math.cos(e.rot) * L, ecy(e) + Math.sin(e.rot) * L); ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+    }
+    let img;
+    const f = e.flash;
+    switch (e.type) {
+      case 'boss': img = e.kind === 'dread' ? (f ? SP.dreadW : SP.dread) : e.kind === 'hive' ? (f ? SP.hiveW : SP.hive) : (f ? SP.bossW : SP.boss); break;
+      case 'drone': img = f ? SP.droneW : e.elite ? SP.droneE : SP.drone; break;
+      case 'shield': img = f ? SP.droneW : SP.droneS; break;
+      case 'dart': img = f ? SP.dartW : SP.dart; break;
+      case 'turret': img = f ? SP.turretW : SP.turret; break;
+      case 'shard': img = f ? SP.shardW : SP.shard; break;
+      case 'split': img = f ? SP.rockW[e.flip] : SP.split[e.flip]; break;
+      default: img = f ? SP.rockW[e.flip] : e.type === 'iron' ? SP.iron[e.flip] : SP.rock[e.flip];
+    }
+    if (e.type === 'dart') {     // art points down, so rotate by heading - 90 degrees
+      ctx.save(); ctx.translate(Math.round(ecx(e)), Math.round(ecy(e))); ctx.rotate(e.rot - Math.PI / 2);
+      ctx.drawImage(e.phase === 'lock' && (tick & 4) ? SP.dartW : img, -8, -8); ctx.restore();
+      if (immune(e)) {   // spinning white ring while it can't be hurt
+        ctx.strokeStyle = (tick & 4) ? '#ffffffcc' : '#bff6ff88'; ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.arc(ecx(e), ecy(e), 12, -tick / 6, -tick / 6 + Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      }
+    } else ctx.drawImage(img, e.x | 0, e.y | 0, e.s, e.s);
+    if (e.frozenT > 0) { ctx.fillStyle = '#bff6ff80'; ctx.fillRect(e.x | 0, e.y | 0, e.s, e.s); ctx.strokeStyle = '#ffffff'; ctx.strokeRect((e.x | 0) + .5, (e.y | 0) + .5, e.s - 1, e.s - 1); }
+    else if (e.slowT > 0) { ctx.fillStyle = '#56d8ff30'; ctx.fillRect(e.x | 0, e.y | 0, e.s, e.s); }
+    if (e.affix) {   // elite modifier aura
+      ctx.strokeStyle = AFFIXES[e.affix] + (e.affix === 'volatile' && (tick & 4) ? 'ff' : '99');
+      ctx.setLineDash([3, 2]); ctx.beginPath(); ctx.arc(ecx(e), ecy(e), e.s / 2 + 3, tick / 10, tick / 10 + Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (e.elite && (tick & 8)) { ctx.strokeStyle = '#ffe06688'; ctx.strokeRect((e.x | 0) - 1.5, (e.y | 0) - 1.5, 19, 19); }
+    if (e.shield > 0) {
+      ctx.strokeStyle = e.sflash ? '#ffffff' : '#56d8ffaa';
+      ctx.beginPath(); ctx.arc(ecx(e), ecy(e), 11, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  for (const b of S.booms) ctx.drawImage(SP.boom[(b.t >> 2) & 1], b.x | 0, b.y | 0);
+  for (const s of S.shots) {
+    if (s.ang !== undefined) {   // aimed rear shots point along their path
+      ctx.save(); ctx.translate(Math.round(s.x + 4), Math.round(s.y + 4)); ctx.rotate(s.ang + Math.PI / 2);
+      ctx.drawImage(SP.bullet, -4, -4); ctx.restore();
+    } else ctx.drawImage(s.spr === 'laser' ? SP.laser : SP.bullet, s.x | 0, s.y | 0);
+  }
+  for (const b of S.beams) {     // Cryo Beam: pale outer glow, white core
+    const x2 = ecx(b.e), y2 = ecy(b.e);
+    ctx.lineWidth = 3; ctx.strokeStyle = '#56d8ff99'; ctx.beginPath(); ctx.moveTo(S.px + 8, S.py + 2); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.lineWidth = 1; ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(S.px + 8, S.py + 2); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  for (const c of S.discs) {     // Razor Disc: spinning saw
+    ctx.fillStyle = '#c8d0e0'; ctx.beginPath(); ctx.arc(c.x, c.y, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7a8399';
+    for (let i = 0; i < 4; i++) { const a = c.spin + i * Math.PI / 2; ctx.fillRect(c.x + Math.cos(a) * 4.5 - 1 | 0, c.y + Math.sin(a) * 4.5 - 1 | 0, 2, 2); }
+    ctx.fillStyle = '#3a3e4a'; ctx.fillRect(c.x - 1 | 0, c.y - 1 | 0, 2, 2);
+  }
+  for (const p of S.trails) {   // smoke puffs that show each missile's arc
+    ctx.fillStyle = p.t > 11 ? '#ffb070' : p.t > 6 ? '#9aa3b8' : '#4a4f63';
+    ctx.fillRect(p.x - 1 | 0, p.y - 1 | 0, p.t > 8 ? 2 : 1, p.t > 8 ? 2 : 1);
+  }
+  for (const m of S.miss) {      // art points up, so rotate by heading + 90 degrees
+    ctx.save(); ctx.translate(Math.round(m.x), Math.round(m.y)); ctx.rotate(m.ang + Math.PI / 2);
+    ctx.drawImage(SP.missile, -4, -4); ctx.restore();
+  }
+  for (const b of S.bolts) drawBolt(b);
+  for (const b of S.eb) ctx.drawImage(SP.ebullet, b.x - 4 | 0, b.y - 4 | 0);
+  if (state !== 'over') {
+    if (S.novaT) {
+      const r = S.novaR * (15 - S.novaT) / 14, n = S.evo[3] ? 24 : 16;
+      for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + tick / 20; ctx.drawImage(SP.spark, S.px + 4 + Math.cos(a) * r | 0, S.py + 4 + Math.sin(a) * r | 0); }
+    }
+    for (let i = 0; i < orbCount(); i++) { const [x, y] = orbPos(i); ctx.drawImage(SP.orb, x | 0, y | 0); }
+    for (const w of S.wing) ctx.drawImage(SP.wing, w.x - 4 | 0, w.y - 4 | 0);
+    if (S.ultT > 0) {   // ultimate visuals around the ship
+      const cx = S.px + 8, cy = S.py + 8;
+      if (S.ship === 1) { ctx.strokeStyle = (tick & 2) ? '#6fe3ff' : '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1; }
+      if (S.ship === 0) { ctx.strokeStyle = '#ffd84a88'; ctx.beginPath(); ctx.arc(cx, cy, 12 + (tick & 3), 0, Math.PI * 2); ctx.stroke(); }
+    }
+    if (!(S.inv && (tick & 4))) ctx.drawImage(shipSprite(S.ship), S.px | 0, S.py | 0);
+  }
+  for (const n of S.nums) {      // floating damage numbers and pickup notes
+    if (!settings.numbers && !n.always) continue;
+    if (n.t < 8 && (n.t & 2)) continue;
+    const s = String(n.v), y = n.y - (36 - n.t) * .45;
+    text(s, n.x - tw(s) / 2 | 0, y | 0, n.always ? '#6fe3ff' : n.boss || n.v >= 10 ? '#ffd84a' : '#f4f6ff');
+  }
+}
+function drawSectorFx() {
+  if (S.sector === 1) {   // Nebula: only the area around the ship is visible
+    const cx = S.px + 8, cy = S.py + 8, R = Math.min(W, H) * .55;
+    const g = ctx.createRadialGradient(cx, cy, R * .45, cx, cy, R);
+    g.addColorStop(0, 'rgba(17,6,24,0)'); g.addColorStop(1, 'rgba(17,6,24,.94)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  if (S.sector === 2 && S.ionFlash) { ctx.fillStyle = 'rgba(160,230,255,.12)'; ctx.fillRect(0, 0, W, H); }
+}
+function drawUlt() {
+  const r = ultRect(), cx = r.x + r.w / 2, cy = r.y + r.h / 2, ready = S.ult >= 100, on = S.ultT > 0;
+  ctx.fillStyle = '#0a0e24cc'; ctx.beginPath(); ctx.arc(cx, cy, 15, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#3a4a7a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = on ? '#ffffff' : ready ? ((tick & 8) ? '#ffd84a' : '#ff8a2a') : '#56e0ff';
+  ctx.beginPath(); ctx.arc(cx, cy, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (on ? S.ultT / ULTS[S.ship].dur : S.ult / 100)); ctx.stroke(); ctx.lineWidth = 1;
+  if (ready && inputMode !== 'touch') { const w = hintWidth('ult'); hintIcons(cx - w / 2 | 0, cy - 4 | 0, 'ult'); return; }
+  const l = ready ? 'ULT!' : on ? 'ON' : Math.floor(S.ult) + '%';
+  text(l, cx - tw(l) / 2 | 0, cy - 3 | 0, ready ? '#ffd84a' : '#aab4d0');
+}
+function drawHud() {
+  ctx.fillStyle = '#05030fcc'; ctx.fillRect(0, 0, W, 11);
+  const lh = settings.hand === 'left', ox = lh ? 22 : 0;   // the pause button takes the corner on the button side
+  text('LV' + pad(S.lv, 2), 3 + ox, 2);
+  text('HP', 33 + ox, 2, '#aab4d0');
+  for (let i = 0; i < S.maxhp; i++) { ctx.fillStyle = i < S.hp ? '#ff3b3b' : '#3a4a7a'; ctx.fillRect(47 + ox + i * 7, 3, 5, 5); }
+  ctext(clock(secs()) + (S.threat ? '  T' + S.threat : '') + (S.endless ? '  ENDLESS' : ''), 2, S.endless ? '#ff8a2a' : '#f4f6ff');
+  const sc = pad(S.score, 7); text(sc, lh ? W - 4 - tw(sc) : W - 26 - tw(sc), 2);
+  const bx = lh ? 1 : W - 20;
+  ctx.fillStyle = '#1a2350'; ctx.fillRect(bx, 1, 19, 15);
+  ctx.strokeStyle = '#5a6ab0'; ctx.strokeRect(bx + .5, 1.5, 18, 14);
+  ctx.fillStyle = '#f4f6ff'; ctx.fillRect(bx + 5, 4, 3, 9); ctx.fillRect(bx + 11, 4, 3, 9);
+  ctx.fillStyle = '#1c2850'; ctx.fillRect(0, H - 4, W, 4);
+  ctx.fillStyle = '#56e0ff'; ctx.fillRect(0, H - 4, W * S.xp / S.need | 0, 4);
+  if (S.streak >= 10) {
+    const m = streakMul(), s = (m > 1 ? 'X' + m + '  ' : '') + 'STREAK ' + S.streak;
+    text(s, 4, H - 14, m >= 3 ? '#ff8a2a' : m > 1 ? '#ffd84a' : '#aab4d0');
+  }
+  const boss = S.en.find(e => e.type === 'boss');
+  if (boss) {
+    const w = W - 40;
+    ctx.fillStyle = '#2a0a14'; ctx.fillRect(20, 14, w, 4);
+    const bc = boss.kind === 'dread' ? '#ff8a2a' : boss.kind === 'hive' ? '#c0ff70' : '#ff3b3b';
+    ctx.fillStyle = bc; ctx.fillRect(20, 14, Math.max(0, w * boss.hp / boss.maxhp) | 0, 4);
+    if (boss.kind === 'dread') { ctx.fillStyle = '#05030f'; for (const f of [.33, .66]) ctx.fillRect(20 + w * f | 0, 14, 1, 4); }
+    ctext(boss.name + (boss.kind === 'dread' ? '  PHASE ' + boss.ph : ''), 20, bc);
+  }
+  if (S.warn && (tick >> 3) & 1) {
+    ctext('WARNING', H / 2 - 24 | 0, '#ff3b3b', 3);
+    ctext((S.warnFinal ? 'DREADNOUGHT' : S.bossesSpawned % 2 ? 'HIVE QUEEN' : 'MOTHERSHIP') + ' APPROACHING', H / 2 + 4 | 0, '#ffd84a');
+  }
+  if (S.secBanner && S.frames > 120 && !S.warn) {
+    const sct = SECTORS[S.sector];
+    ctext('SECTOR: ' + sct.name, H / 2 + 22 | 0, '#6fe3ff', 2);
+    ctext(sct.desc, H / 2 + 42 | 0, '#aab4d0');
+  }
+  if (S.ultBanner) ctext(ULTS[S.ship].name + '!', H / 2 - 50 | 0, '#ffd84a', 3);
+  // Active power-ups and relics along the bottom
+  const pw = Object.keys(S.power).map(k => POWERS.find(p => p.id === k).name + ' ' + Math.ceil(S.power[k] / 60)).join('   ');
+  if (pw) ctext(pw, H - 14, '#ff8a2a');
+  S.relics.forEach((k, i) => ctx.drawImage(SP.relic[k], W - 12 - i * 10, H - 14));
+  drawUlt();
+  S.banners.slice(0, 2).forEach((b, i) => {
+    const line = 'MISSION: ' + b.m.name + '  ' + missionReward(b.m) + (b.m.ship ? ' UNLOCKED' : ' SCRAP');
+    const w = tw(line) + 12, r = { x: (W - w) / 2 | 0, y: 30 + i * 16, w, h: 14 };
+    panel(r); text(line, r.x + 6, r.y + 4, '#6fe3ff');
+  });
+}
+function drawJoy() {
+  const r = stickR(), fixed = settings.touch === 'left' || settings.touch === 'right';
+  if (!joy && !fixed) return;
+  const b = joy || { ...stickBase(), x: stickBase().x, y: stickBase().y };
+  const x0 = joy ? joy.x0 : b.x, y0 = joy ? joy.y0 : b.y;
+  ctx.strokeStyle = joy ? '#ffffff40' : '#ffffff22'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(x0, y0, r, 0, Math.PI * 2); ctx.stroke();
+  const dx = joy ? joy.x - x0 : 0, dy = joy ? joy.y - y0 : 0, m = Math.hypot(dx, dy), k = m > r ? r / m : 1;
+  ctx.fillStyle = joy ? '#ffffff40' : '#ffffff1a'; ctx.beginPath(); ctx.arc(x0 + dx * k, y0 + dy * k, r * .4, 0, Math.PI * 2); ctx.fill();
+}
+function drawLevelUp() {
+  const P = PANEL(); panel(P);
+  ctext(luBan ? 'BANISH WHICH?' : luTitle, P.y + 10, luBan ? '#ff7090' : luMode === 'crate' ? '#6fe3ff' : luMode === 'relic' ? '#c070ff' : '#ffd84a', 2);
+  if (luMode !== 'relic' && !luBan) { const wl = 'WPN ' + weaponsHeld() + '/' + MAX_WEAPONS; text(wl, P.x + P.w - 6 - tw(wl), P.y + 4, '#7d88b8'); }
+  choices.forEach((id, i) => {
+    const r = cardRect(i), on = i === cursor, evo = id >= EVO && id < EVO + EVOS.length, rel = id >= RELIC && id < RELIC_SKIP, skip = id === RELIC_SKIP;
+    ctx.fillStyle = evo ? '#3a2a10' : rel ? '#2a1a3a' : on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = evo ? '#ffe066' : rel ? '#c070ff' : on ? '#ffd84a' : '#3a4a7a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+    if (on && (evo || rel)) { ctx.strokeStyle = '#fff2a0'; ctx.strokeRect(r.x + 1.5, r.y + 1.5, r.w - 3, r.h - 3); }
+    if (rel || skip) {
+      ctx.drawImage(skip ? SP.scrap : SP.relic[id - RELIC], r.x + 6, r.y + 12, 16, 16);
+      text(skip ? 'LEAVE IT' : RELICS[id - RELIC].name, r.x + 30, r.y + 8, on ? '#ffd84a' : '#f4f6ff');
+      if (rel) text('RELIC', r.x + r.w - 6 - tw('RELIC'), r.y + 8, '#c070ff');
+      text(skip ? '+300 POINTS' : RELICS[id - RELIC].desc, r.x + 30, r.y + 24, '#aab4d0');
+      return;
+    }
+    if (luBan && on) { ctx.strokeStyle = banishable(id) ? '#ff3b3b' : '#5a6ab0'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); }
+    ctx.globalAlpha = luBan && !banishable(id) ? .4 : 1;
+    ctx.drawImage(iconFor(id), r.x + 6, r.y + 12, 16, 16);
+    const name = id === REPAIR ? 'REPAIR KIT' : evo ? EVOS[id - EVO].name : NAMES[id];
+    text(name, r.x + 30, r.y + 8, luBan && on ? '#ff7090' : evo || on ? '#ffd84a' : '#f4f6ff');
+    if (isWeapon(id) && starsOf(id)) drawStars(r.x + 32 + tw(name), r.y + 8, starsOf(id), 0);
+    const isNew = isWeapon(id) && S.L[id] === 0;
+    const tag = id === REPAIR ? '' : evo ? 'EVOLVE' : isNew ? 'NEW' : 'LV' + (S.L[id] + 1);
+    text(tag, r.x + r.w - 6 - tw(tag), r.y + 8, evo ? '#ffe066' : isNew ? '#6fe3ff' : on ? '#ffd84a' : '#aab4d0');
+    const d = id === REPAIR ? (S.threat >= 8 ? 'HEAL HALF +500 PTS' : 'FULL HP +500 PTS') : evo ? EVOS[id - EVO].desc : isWeapon(id) ? DESC[id][S.L[id]] : PASSIVE[id];
+    text(d, r.x + 30, r.y + 24, '#aab4d0');
+    ctx.globalAlpha = 1;
+  });
+  if (luMode === 'relic') { text('RELICS ' + S.relics.length + '/' + RELICS.length, P.x + 10, P.y + 177, '#7d88b8'); return; }
+  const nc = choices.length;
+  // Locked (not bought in the hangar) or used up: show just the name, greyed out
+  const labels = [rank('skip') ? 'SKIP +' + skipScrap() : 'SKIP', luBan ? 'CANCEL' : S.banish ? 'BANISH ' + S.banish : 'BANISH',
+    S.rerolls ? 'REROLL ' + S.rerolls : 'REROLL'];
+  const cols = ['#ffd84a', '#ff7090', '#6fe3ff'];
+  for (let j = 0; j < 3; j++) {
+    const on = footOn(j);
+    ctx.globalAlpha = on ? 1 : .35;
+    button(footRect(j), labels[j], cols[j], on && cursor === nc + j);
+    ctx.globalAlpha = 1;
+  }
+}
+// Tiny 5x5 stars for weapon mastery; filled ones are earned.
+function drawStars(x, y, n, total = 5) {
+  const k = Math.max(n, total);
+  for (let i = 0; i < k; i++) {
+    ctx.fillStyle = i < n ? '#ffd84a' : '#3a4a7a';
+    const sx = x + i * 6;
+    ctx.fillRect(sx + 2, y, 1, 5); ctx.fillRect(sx, y + 2, 5, 1); ctx.fillRect(sx + 1, y + 1, 3, 3);
+  }
+}
+function drawHangar() {
+  const { P, rows, back, compact, view, maxScroll, full } = hangarLayout();
+  panel(P);
+  text('HANGAR', P.x + 8, P.y + 7, '#ffd84a', 2);
+  if (hangarSell) text('SELLING', P.x + 14 + tw('HANGAR') * 2, P.y + 10, '#6fe3ff');
+  const sc = meta.scrap + ' SCRAP';
+  ctx.drawImage(SP.scrap, P.x + P.w - 18 - tw(sc), P.y + 8);
+  text(sc, P.x + P.w - 8 - tw(sc), P.y + 9, '#ffd84a');
+  ctx.save(); ctx.beginPath(); ctx.rect(view.x, view.y, view.w, view.h); ctx.clip();
+  META.forEach((m, i) => {
+    const r = rows[i], on = i === hangarSel, k = rank(m.id), max = m.cost.length;
+    if (r.y + r.h < view.y || r.y > view.y + view.h) return;
+    ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    if (on) { ctx.strokeStyle = '#ffd84a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); }
+    // buy mode shows the next price; sell mode shows what selling the top rank gives back
+    const cost = hangarSell ? (k ? '+' + m.cost[k - 1] : '-') : k >= max ? 'MAX' : String(m.cost[k]);
+    const cx = r.x + r.w - 4 - tw('000'), my = compact ? r.y + 4 : r.y + 7;
+    text(cost, r.x + r.w - 4 - tw(cost), my, hangarSell ? (k ? '#6fe3ff' : '#5a6ab0') : k >= max ? '#6fe3ff' : meta.scrap >= m.cost[k] ? '#ffd84a' : '#ff7090');
+    for (let j = 0; j < max; j++) {
+      ctx.fillStyle = j < k ? '#56e0ff' : '#3a4a7a';
+      ctx.fillRect(cx - 10 - (max - j) * 6, my + 1, 4, 4);
+    }
+    text(m.name, r.x + 4, compact ? r.y + 4 : r.y + 3, on ? '#ffd84a' : '#f4f6ff');
+    const again = on && !toast && inputMode === 'touch' && hangarTapped === i;
+    let line = on && toast ? toast.msg : again ? 'TAP AGAIN TO ' + (hangarSell ? 'SELL' : 'BUY') : m.desc;   // feedback in place
+    const lx = compact ? r.x + 84 : r.x + 4, room = (compact ? cx - 16 - max * 6 : r.x + r.w - 4) - lx;
+    while (line.length && tw(line) > room) line = line.slice(0, -1);
+    text(line, lx, compact ? r.y + 4 : r.y + 12, on && toast ? toast.col : again ? '#6fe3ff' : '#7d88b8');
+  });
+  ctx.restore();
+  if (maxScroll) {   // scrollbar
+    const th = Math.max(12, view.h * view.h / full | 0), ty = view.y + (view.h - th) * hangarScroll / maxScroll;
+    ctx.fillStyle = '#1a2350'; ctx.fillRect(view.x + view.w - 3, view.y, 3, view.h);
+    ctx.fillStyle = '#5a6ab0'; ctx.fillRect(view.x + view.w - 3, ty | 0, 3, th);
+  }
+  const { btns } = hangarLayout(), n = META.length;
+  button(btns[0], hangarSell ? 'MODE: SELL' : 'MODE: BUY', hangarSell ? '#6fe3ff' : '#ffd84a', hangarSel === n);
+  button(btns[1], resetArm ? 'REFUND ' + refundAll() + '?' : 'RESET ALL', '#ff7090', hangarSel === n + 1);
+  button(btns[2], 'BACK', '#f4f6ff', hangarSel === n + 2);
+}
+function drawShips() {
+  const { P, rows, back } = shipsLayout();
+  panel(P);
+  text('CHOOSE SHIP', P.x + 8, P.y + 7, '#ffd84a', 2);
+  const T = shipsLayout().threat, th = meta.threat || 0, locked = !meta.threatMax;
+  ctx.fillStyle = '#1a2350'; ctx.fillRect(T.x, T.y, T.w, T.h);
+  text('THREAT', T.x + 5, T.y + 4, locked ? '#5a6ab0' : '#ffd84a');
+  const tv = '< ' + th + ' >';
+  text(tv, T.x + T.w - 5 - tw(tv), T.y + 4, locked ? '#5a6ab0' : th >= 7 ? '#ff3b3b' : th >= 4 ? '#ff8a2a' : '#6fe3ff');
+  text(locked ? 'DESTROY THE DREADNOUGHT TO UNLOCK' : (th ? THREAT_MODS[th] + '  SCRAP +' + th * 25 + '%' : THREAT_MODS[0]), T.x + 5, T.y + 15, '#7d88b8');
+  SHIPS.forEach((s, i) => {
+    const r = rows[i], on = i === shipSel, open = shipUnlocked(i);
+    ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = on ? '#ffd84a' : '#3a4a7a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+    ctx.globalAlpha = open ? 1 : .3; ctx.drawImage(shipSprite(i), r.x + 4, r.y + 1, 32, 32); ctx.globalAlpha = 1;
+    text(s.name, r.x + 42, r.y + 6, open ? (on ? '#ffd84a' : '#f4f6ff') : '#5a6ab0');
+    if (open) text(s.desc, r.x + 42, r.y + 20, '#aab4d0');
+    else {
+      const m = MISSIONS.find(m => m.id === s.unlock);
+      text('LOCKED: ' + m.desc, r.x + 42, r.y + 20, on && toast ? '#ff7090' : '#7d88b8');
+    }
+  });
+  const nw = newSkins().length;
+  button(shipsLayout().skins, nw ? 'NEW SKINS' : 'SKINS', nw ? '#6fe3ff' : '#f4f6ff', shipSel === SHIPS.length);
+  button(back, 'BACK', '#f4f6ff', shipSel === SHIPS.length + 1);
+}
+// ------------------------------------------------------------ codex
+// Three tabs: upgrades (weapons, passives, evolutions), relics, enemies. Unfound entries show as "?".
+const DEX_TABS = ['UPGRADES', 'RELICS', 'ENEMIES'];
+let dexTab = 0, dexSel = -1;
+const dexEntries = t => t === 0 ? [...WEAPONS, ...PASSIVES].map(id => ({ kind: 'u', id })).concat(EVOS.map((_, k) => ({ kind: 'e', id: k })))
+  : t === 1 ? RELICS.map((_, k) => ({ kind: 'r', id: k })) : ENEMY_DEX.map((_, k) => ({ kind: 'n', id: k }));
+const dexFound = e => e.kind === 'u' ? meta.dex.u.includes(e.id) : e.kind === 'e' ? (stats.evos || []).includes(EVOS[e.id].name)
+  : e.kind === 'r' ? meta.dex.r.includes(e.id) : (meta.ek[ENEMY_DEX[e.id].k] || 0) > 0;
+const dexCount = () => { let f = 0, a = 0; for (let t = 0; t < 3; t++) for (const e of dexEntries(t)) { a++; if (dexFound(e)) f++; } return [f, a]; };
+function openCodex() { state = 'codex'; dexTab = 0; dexSel = 0; sfx.select(); }
+function codexLayout() {
+  const w = Math.min(W - 8, 300), T = 22, G = 3, cols = Math.floor((w - 12 + G) / (T + G));
+  const nr = Math.max(...[0, 1, 2].map(t => Math.ceil(dexEntries(t).length / cols)));
+  const P = center(w, Math.min(H - 16, 44 + nr * (T + G) + 70)), gw = cols * (T + G) - G, gx = P.x + (P.w - gw) / 2 | 0;
+  const tw3 = (P.w - 20) / 3 | 0, tabs = [0, 1, 2].map(i => ({ x: P.x + 6 + i * (tw3 + 4), y: P.y + 22, w: tw3, h: 14 }));
+  const tiles = dexEntries(dexTab).map((_, k) => ({ x: gx + (k % cols) * (T + G), y: P.y + 42 + Math.floor(k / cols) * (T + G), w: T, h: T }));
+  const infoY = P.y + 42 + nr * (T + G) + 2;
+  return { P, tabs, tiles, cols, infoY, back: { x: P.x + P.w / 2 - 40 | 0, y: P.y + P.h - 20, w: 80, h: 16 } };
+}
+function dexIcon(e) {
+  if (e.kind === 'u') return iconFor(e.id);
+  if (e.kind === 'e') return iconFor(EVOS[e.id].base);
+  if (e.kind === 'r') return SP.relic[e.id];
+  return ENEMY_DEX[e.id].spr();
+}
+function stepCodex(tapList) {
+  const L = codexLayout(), n = L.tiles.length, c = L.cols, s0 = dexSel, t0 = dexTab;
+  // dexSel -1 is the tab row, 0..n-1 the grid, n the back button
+  if (dexSel === -1) {
+    if (hit('l')) dexTab = (dexTab + 2) % 3;
+    if (hit('r')) dexTab = (dexTab + 1) % 3;
+    if (hit('d')) dexSel = 0;
+  } else if (dexSel < n) {
+    if (hit('l') && dexSel % c > 0) dexSel--;
+    if (hit('r') && dexSel % c < c - 1 && dexSel + 1 < n) dexSel++;
+    if (hit('u')) dexSel = dexSel >= c ? dexSel - c : -1;
+    if (hit('d')) dexSel = dexSel + c < n ? dexSel + c : Math.floor(dexSel / c) < Math.floor((n - 1) / c) ? n - 1 : n;
+  } else if (hit('u')) dexSel = n - 1;
+  if (hit('a') && dexSel === n) { state = 'title'; return; }
+  if (hit('b') || hit('start')) { state = 'title'; return; }
+  for (const p of tapList) {
+    if (inRect(p, L.back)) { state = 'title'; return; }
+    const t = L.tabs.findIndex(r => inRect(p, r)); if (t >= 0) { dexTab = t; dexSel = 0; break; }
+    const k = L.tiles.findIndex(r => inRect(p, r)); if (k >= 0) { dexSel = k; break; }
+  }
+  if (dexTab !== t0 && dexSel >= 0) dexSel = 0;
+  if (dexSel >= 0) dexSel = Math.min(dexSel, codexLayout().tiles.length);
+  if (dexSel !== s0 || dexTab !== t0) sfx.select();
+}
+function drawCodex() {
+  const L = codexLayout(), { P } = L, [found, all] = dexCount();
+  panel(P);
+  text('CODEX', P.x + 8, P.y + 6, '#c070ff', 2);
+  const fc = found + '/' + all + ' FOUND'; text(fc, P.x + P.w - 8 - tw(fc), P.y + 9, '#aab4d0');
+  DEX_TABS.forEach((name, i) => {
+    const r = L.tabs[i], on = i === dexTab, f = dexEntries(i).filter(dexFound).length;
+    ctx.fillStyle = on ? '#2a1a3a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = dexSel === -1 && on ? '#ffd84a' : on ? '#c070ff' : '#3a4a7a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+    let l = name + ' ' + f + '/' + dexEntries(i).length; if (tw(l) > r.w - 4) l = name; text(l, r.x + (r.w - tw(l)) / 2 | 0, r.y + 4, on ? '#f4f6ff' : '#7d88b8');
+  });
+  const es = dexEntries(dexTab);
+  es.forEach((e, k) => {
+    const r = L.tiles[k], f = dexFound(e), on = k === dexSel;
+    ctx.fillStyle = on ? '#24306a' : e.kind === 'e' ? '#2a2010' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = on ? '#ffd84a' : e.kind === 'e' ? '#8a6a20' : '#3a4a7a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+    const img = dexIcon(e);
+    ctx.globalAlpha = f ? 1 : .12; ctx.drawImage(img, r.x + 3, r.y + 3, 16, 16); ctx.globalAlpha = 1;
+    if (!f) text('?', r.x + 9, r.y + 8, '#5a6ab0');
+    if (f && e.kind === 'u' && isWeapon(e.id) && starsOf(e.id)) { ctx.fillStyle = '#ffd84a'; ctx.fillRect(r.x + r.w - 4, r.y + 2, 2, 2); }
+  });
+  // detail for the highlighted entry
+  const e = es[dexSel], y = L.infoY;
+  if (e) {
+    const f = dexFound(e);
+    let name, l1 = '', l2 = '', l3 = '';
+    if (e.kind === 'u') {
+      name = NAMES[e.id];
+      l1 = DEX_NOTE[e.id] || (isWeapon(e.id) ? DESC[e.id][0] + '. MAX LV ' + MAXL[e.id] : PASSIVE[e.id]);
+      const ev = EVOS.filter(v => v.base === e.id || v.pass === e.id);
+      l2 = isWeapon(e.id) ? 'EVOLVES WITH ' + NAMES[ev[0].pass] + ' INTO ' + ev[0].name : 'POWERS ' + ev.map(v => v.name).join(', ');
+      if (!f) { name = '???'; l1 = 'PICK IT IN A RUN TO ADD IT HERE'; }
+    } else if (e.kind === 'e') {
+      const v = EVOS[e.id]; name = f ? v.name : '???';
+      l1 = f ? v.desc : 'NOT EVOLVED YET';
+      l2 = 'MAX ' + NAMES[v.base] + ' + ' + NAMES[v.pass] + ' LV3';
+      l3 = 'THEN OPEN A SUPPLY CRATE';
+    } else if (e.kind === 'r') {
+      name = f ? RELICS[e.id].name : '???';
+      l1 = f ? RELICS[e.id].desc : 'TAKE IT FROM A RELIC CACHE';
+      l2 = 'CACHES DROP FROM BOSSES AND ELITES';
+    } else {
+      const d = ENEMY_DEX[e.id], kills = meta.ek[d.k] || 0;
+      name = f ? d.name : '???'; l1 = f ? d.desc : 'DESTROY ONE TO ADD IT HERE';
+      if (f) l2 = 'DESTROYED ' + fmtK(kills);
+    }
+    text(name, P.x + 8, y + 2, f ? '#ffd84a' : '#7d88b8');
+    text(l1, P.x + 8, y + 13, '#aab4d0');
+    if (l2) text(l2, P.x + 8, y + 23, '#7d88b8');
+    if (l3) text(l3, P.x + 8, y + 33, '#7d88b8');
+    if (e.kind === 'u' && isWeapon(e.id) && f) {   // mastery: stars, kills and a bar to the next star
+      const st = starsOf(e.id), k = masteryOf(e.id), next = MASTERY[st];
+      drawStars(P.x + P.w - 38, y + 2, st);
+      const ml = next ? fmtK(k) + '/' + fmtK(next) + ' KILLS' : fmtK(k) + ' KILLS  MASTERED';
+      text('MASTERY +' + st * 5 + '% DMG', P.x + 8, y + 35, '#ffd84a');
+      text(ml, P.x + P.w - 8 - tw(ml), y + 35, '#aab4d0');
+      if (next) {
+        const prev = st ? MASTERY[st - 1] : 0, bw = P.w - 16;
+        ctx.fillStyle = '#1a2350'; ctx.fillRect(P.x + 8, y + 44, bw, 3);
+        ctx.fillStyle = '#ffd84a'; ctx.fillRect(P.x + 8, y + 44, bw * Math.min(1, (k - prev) / (next - prev)) | 0, 3);
+      }
+    }
+  } else if (dexSel === -1) text('LEFT AND RIGHT SWITCH TABS', P.x + 8, y + 2, '#7d88b8');
+  button(L.back, 'BACK', '#f4f6ff', dexSel === L.tiles.length);
+}
+function drawSkins() {
+  const L = skinsLayout(), { P } = L, n = SKINS.length, eq = shipSkin(skinShip);
+  panel(P);
+  text('SKINS', P.x + 8, P.y + 7, '#ffd84a', 2);
+  const sn = 'FOR ' + SHIPS[skinShip].name;
+  text(sn, P.x + P.w - 8 - tw(sn), P.y + 10, '#aab4d0');
+  SKINS.forEach((s, k) => {
+    const r = L.tiles[k], open = skinUnlocked(k), on = k === skinSel;
+    ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = on ? '#ffd84a' : k === eq ? '#50f080' : '#3a4a7a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+    if (open) ctx.drawImage(s.spr, r.x + 1, r.y + 1, 32, 32);
+    else { ctx.globalAlpha = .15; ctx.drawImage(s.spr, r.x + 1, r.y + 1, 32, 32); ctx.globalAlpha = 1; text('?', r.x + 15, r.y + 13, '#5a6ab0'); }
+    if (open && !meta.seen.includes(s.id)) { ctx.fillStyle = '#05030fcc'; ctx.fillRect(r.x + 1, r.y + 1, tw('NEW') + 3, 9); text('NEW', r.x + 2, r.y + 2, '#6fe3ff'); }
+  });
+  if (skinSel < n) {
+    const s = SKINS[skinSel], open = skinUnlocked(skinSel), y = L.infoY;
+    text(s.name, P.x + 8, y + 2, open ? '#ffd84a' : '#7d88b8');
+    let st, col = '#aab4d0', desc;
+    if (skinSel === eq) { st = 'EQUIPPED'; col = '#50f080'; }
+    else if (open) st = inputMode === 'touch' ? 'TAP TO EQUIP' : 'SELECT TO EQUIP';
+    else if (s.ship === undefined) { const [c, m] = SKIN_GOALS[s.id].prog(); st = fmtK(Math.min(c, m)) + '/' + fmtK(m); col = '#ff7090'; }
+    else { st = 'LOCKED'; col = '#ff7090'; }
+    text(st, P.x + P.w - 8 - tw(st), y + 2, col);
+    if (s.ship !== undefined) desc = s.ship === 0 ? 'THE ORIGINAL HULL' : open ? 'STARTING HULL OF ' + SHIPS[s.ship].name : 'UNLOCK ' + SHIPS[s.ship].name + ' TO USE';
+    else desc = (open ? 'EARNED: ' : '') + SKIN_GOALS[s.id].desc;
+    text(desc, P.x + 8, y + 13, '#7d88b8');
+  }
+  button(L.back, 'BACK', '#f4f6ff', skinSel === n);
+}
+// ------------------------------------------------------------ settings
+let setSel = 0;
+let setFrom = 'title';
+function openSettings(from = 'title') { setFrom = from; state = 'settings'; setSel = 0; }
+const onOff = k => ({ get: () => settings[k] ? 'ON' : 'OFF', cycle: () => { settings[k] = !settings[k]; } });
+const TOUCH_MODES = ['float', 'left', 'right', 'off'];
+const SETTING_ROWS = [
+  { label: 'TOUCH STEERING', get: () => ({ float: 'FLOATING STICK', left: 'FIXED LEFT', right: 'FIXED RIGHT', off: 'OFF' })[settings.touch],
+    cycle: d => { settings.touch = TOUCH_MODES[(TOUCH_MODES.indexOf(settings.touch) + d + 4) % 4]; } },
+  { label: 'BUTTON SIDE', get: () => settings.hand === 'left' ? 'LEFT' : 'RIGHT', cycle: () => { settings.hand = settings.hand === 'left' ? 'right' : 'left'; } },
+  { label: 'STICK SIZE', get: () => ['SMALL', 'MEDIUM', 'LARGE'][settings.stick], cycle: d => { settings.stick = (settings.stick + d + 3) % 3; } },
+  { label: 'SOUND EFFECTS', ...onOff('sound') },
+  { label: 'MUSIC', get: () => ['OFF', '25%', '50%', '75%', '100%'][settings.music],
+    cycle: d => { settings.music = (settings.music + d + 5) % 5; if (settings.music) startMusic(); } },
+  { label: 'SCREEN SHAKE', ...onOff('shake') },
+  { label: 'DAMAGE NUMBERS', ...onOff('numbers') },
+  { label: 'CONTROLLER ICONS', get: () => ({ auto: 'AUTO', xbox: 'XBOX', ps: 'PLAYSTATION', switch: 'SWITCH PRO' })[settings.pad],
+    cycle: d => { const o = ['auto', 'xbox', 'ps', 'switch']; settings.pad = o[(o.indexOf(settings.pad) + d + 4) % 4]; } },
+];
+function settingsLayout() {
+  const w = Math.min(W - 8, 300), h = 28 + SETTING_ROWS.length * 15 + 6 + 48 + 22;
+  const P = center(w, Math.min(h, H - 14));
+  const rows = SETTING_ROWS.map((_, i) => ({ x: P.x + 6, y: P.y + 26 + i * 15, w: P.w - 12, h: 13 }));
+  const back = { x: P.x + P.w / 2 - 40 | 0, y: P.y + P.h - 20, w: 80, h: 16 };
+  return { P, rows, back };
+}
+function drawSettings() {
+  const { P, rows, back } = settingsLayout();
+  panel(P);
+  text('SETTINGS', P.x + 8, P.y + 7, '#ffd84a', 2);
+  SETTING_ROWS.forEach((row, i) => {
+    const r = rows[i], on = i === setSel, v = row.get();
+    ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    if (on) { ctx.strokeStyle = '#ffd84a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); }
+    text(row.label, r.x + 5, r.y + 3, on ? '#ffd84a' : '#f4f6ff');
+    const shown = '< ' + v + ' >';
+    text(shown, r.x + r.w - 5 - tw(shown), r.y + 3, v === 'OFF' ? '#7d88b8' : '#6fe3ff');
+  });
+  // Controls for the device in use (touch shows how touch works instead)
+  let y = rows[rows.length - 1].y + 19;
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  const head = inputMode === 'pad' ? 'CONTROLLER: ' + ({ xbox: 'XBOX', ps: 'PLAYSTATION', switch: 'SWITCH PRO' })[padKind()]
+    : inputMode === 'kb' ? 'KEYBOARD' : 'TOUCH';
+  text(head, P.x + 8, y, '#ffd84a');
+  if (inputMode !== 'pad') { const st = pads.length ? 'CONTROLLER CONNECTED' : 'NO CONTROLLER'; text(st, P.x + P.w - 10 - tw(st), y, pads.length ? '#6fe3ff' : '#5a6ab0'); }
+  y += 12;
+  if (inputMode === 'touch') {
+    text('DRAG TO STEER, TAP THE ROUND', P.x + 10, y, '#aab4d0'); y += 10;
+    text('BUTTON FOR YOUR ULTIMATE', P.x + 10, y, '#aab4d0'); y += 10;
+  } else {
+    const row2 = (pairs) => {
+      let x = P.x + 10;
+      for (const [a, l] of pairs) { const w = hintIcons(x, y, a); text(l, x + w + 4, y + 1, '#aab4d0'); x += w + 4 + tw(l) + 12; }
+      y += 13;
+    };
+    row2([['nav', 'MOVE'], ['ok', 'SELECT'], ['back', 'BACK']]);
+    row2([['reroll', 'REROLL'], ['ult', 'ULTIMATE'], ['pause', 'PAUSE']]);
+  }
+  button(back, 'BACK', '#f4f6ff', setSel === SETTING_ROWS.length);
+}
+
+// ------------------------------------------------------------ records
+let recSel = 0, recTop = 0;
+function openRecords() { state = 'records'; recSel = 0; recTop = 0; }
+const runDate = (at, withTime) => { const d = new Date(at), z = v => String(v).padStart(2, '0');
+  return z(d.getMonth() + 1) + '/' + z(d.getDate()) + (withTime ? ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) : ''); };
+function recordsLayout() {
+  const P = center(Math.min(W - 8, 320), H - 18), rowH = 13, listY = P.y + 92;
+  const rows = Math.max(1, Math.floor((P.y + P.h - 26 - listY) / rowH));
+  const by = P.y + P.h - 20;
+  return { P, rowH, listY, rows, back: { x: P.x + P.w / 2 - 40 | 0, y: by, w: 80, h: 16 },
+    prev: { x: P.x + 8, y: by, w: 52, h: 16 }, next: { x: P.x + P.w - 60, y: by, w: 52, h: 16 } };
+}
+function recordLayout() {
+  const P = center(Math.min(W - 8, 300), H - 18);
+  return { P, back: { x: P.x + P.w / 2 - 40 | 0, y: P.y + P.h - 20, w: 80, h: 16 } };
+}
+function drawRecords() {
+  const L = recordsLayout(), { P } = L;
+  panel(P);
+  text('RECORDS', P.x + 8, P.y + 7, '#ffd84a', 2);
+  // All-time totals
+  const fav = history.length ? SHIPS[[0, 1, 2, 3].sort((a, b) => history.filter(r => r.ship === b).length - history.filter(r => r.ship === a).length)[0]].name : '-';
+  const wdmg = {}; for (const r of history) for (const [k, v] of r.dmg) if (k !== 'RAM') wdmg[k] = (wdmg[k] || 0) + v;
+  const top = Object.entries(wdmg).sort((a, b) => b[1] - a[1])[0];
+  const hrs = Math.floor(stats.secs / 3600), mins = Math.floor(stats.secs / 60) % 60;
+  const left = [['RUNS', String(stats.runs) + (stats.wins ? '  WINS ' + stats.wins : '')], ['PLAY TIME', (hrs ? hrs + 'H ' : '') + mins + 'M'], ['KILLS', fmtK(stats.kills)], ['BOSSES', String(stats.bosses || 0)]];
+  const right = [['BEST SCORE', pad(best.score, 7)], ['BEST TIME', clock(best.secs)], ['BEST STREAK', String(stats.bestStreak || 0)], ['TOP SHIP', fav]];
+  const colW = (P.w - 24) / 2 | 0;
+  [left, right].forEach((col, c) => col.forEach(([k, v], i) => {
+    const x = P.x + 8 + c * (colW + 8), y = P.y + 26 + i * 11;
+    text(k, x, y, '#7d88b8'); text(v, x + colW - tw(v), y, '#ffd84a');
+  }));
+  text('TOP WEAPON', P.x + 8, P.y + 70, '#7d88b8');
+  const tw2 = top ? top[0] + ' ' + fmtK(top[1]) : '-';
+  text(tw2, P.x + P.w - 8 - tw(tw2), P.y + 70, '#ffd84a');
+  // Recent runs
+  ctx.fillStyle = '#3a4a7a'; ctx.fillRect(P.x + 6, P.y + 82, P.w - 12, 1);
+  if (!history.length) { ctext('NO RUNS RECORDED YET', L.listY + 10, '#7d88b8'); }
+  const cols = [6, 44, 104, 142];
+  for (let i = 0; i < L.rows && recTop + i < history.length; i++) {
+    const k = recTop + i, r = history[k], y = L.listY + i * L.rowH, on = k === recSel;
+    if (on) { ctx.fillStyle = '#24306a'; ctx.fillRect(P.x + 4, y - 3, P.w - 8, L.rowH); }
+    const c = on ? '#ffd84a' : '#f4f6ff';
+    text(runDate(r.at), P.x + cols[0], y, r.won ? '#ffd84a' : '#7d88b8');
+    text(SHIPS[r.ship].name, P.x + cols[1], y, c);
+    text(clock(r.secs), P.x + cols[2], y, c);
+    text('LV' + r.lv, P.x + cols[3], y, c);
+    const sc = pad(r.score, 7); text(sc, P.x + P.w - 8 - tw(sc), y, r.score === best.score ? '#ff8a2a' : c);
+  }
+  button(L.prev, 'PREV', recTop > 0 ? '#f4f6ff' : '#3a4a7a');
+  button(L.next, 'NEXT', recTop + L.rows < history.length ? '#f4f6ff' : '#3a4a7a');
+  button(L.back, 'BACK', '#f4f6ff');
+  const pg = history.length ? (recTop / L.rows + 1 | 0) + '/' + Math.ceil(history.length / L.rows) : '';
+  text(pg, P.x + P.w - 8 - tw(pg), P.y + 9, '#7d88b8');
+}
+function drawRecord() {
+  const r = history[recSel]; if (!r) { state = 'records'; return; }
+  const L = recordLayout(), { P } = L;
+  panel(P);
+  ctx.drawImage(shipSprite(r.ship), P.x + 8, P.y + 6, 16, 16);
+  text(SHIPS[r.ship].name, P.x + 30, P.y + 7, '#ffd84a');
+  text(runDate(r.at, true), P.x + 30, P.y + 16, '#7d88b8');
+  const nav = (recSel + 1) + '/' + history.length; text(nav, P.x + P.w - 8 - tw(nav), P.y + 7, '#7d88b8');
+  const colW = (P.w - 24) / 2 | 0;
+  const stat = [['TIME', clock(r.secs)], ['LEVEL', String(r.lv)], ['SCORE', pad(r.score, 7)], ['KILLS', String(r.kills)],
+    ['BOSSES', String(r.bosses)], ['STREAK', String(r.streak)], ['SCRAP', '+' + r.scrap], ['THREAT', String(r.threat)]];
+  stat.forEach(([k, v], i) => {
+    const x = P.x + 8 + (i >> 2) * (colW + 8), y = P.y + 30 + (i & 3) * 11;
+    text(k, x, y, '#7d88b8'); text(v, x + colW - tw(v), y, '#ffd84a');
+  });
+  const res = r.won ? (r.endless ? 'VICTORY + ENDLESS' : 'VICTORY') : 'DESTROYED';
+  text('RESULT', P.x + 8, P.y + 74, '#7d88b8'); text(res, P.x + 8 + colW - tw(res), P.y + 74, r.won ? '#ffd84a' : '#ff7090');
+  r.relics.forEach((k, i) => ctx.drawImage(SP.relic[k], P.x + 16 + colW + i * 10, P.y + 74));
+  let y = P.y + 90;
+  text('BUILD', P.x + 8, y, '#ffd84a'); y += 11;
+  for (const id of WEAPONS) if (r.L[id]) {
+    const k = EVOS.findIndex(e => e.base === id), evolved = k >= 0 && r.evo[k];
+    ctx.drawImage(iconFor(id), P.x + 8, y - 1, 8, 8);
+    text(NAMES[id], P.x + 20, y, '#f4f6ff');
+    const tag = evolved ? EVOS[k].name : 'LV' + r.L[id];
+    text(tag, P.x + P.w - 8 - tw(tag), y, evolved ? '#ffe066' : '#aab4d0');
+    y += 10;
+  }
+  const SHORT = { 4: 'HULL', 5: 'THRUST', 6: 'MAGNET', 7: 'CLOCK', 16: 'AMP', 17: 'FUEL' };
+  const ps = PASSIVES.filter(id => r.L[id]).map(id => SHORT[id] + ' ' + r.L[id]).join('  ');
+  if (ps) { text(ps, P.x + 8, y, '#7d88b8'); y += 10; }
+  y += 4;
+  text('DAMAGE', P.x + 8, y, '#ffd84a'); y += 11;
+  const topD = r.dmg.length ? r.dmg[0][1] : 1, tot = r.dmg.reduce((a, [, v]) => a + v, 0) || 1;
+  const barX = P.x + 70, barW = P.w - 70 - 60;
+  for (const [name, v] of r.dmg.slice(0, Math.max(1, Math.floor((P.y + P.h - 26 - y) / 10)))) {
+    text(name.slice(0, 9), P.x + 8, y, '#aab4d0');
+    ctx.fillStyle = '#1c2850'; ctx.fillRect(barX, y, barW, 6);
+    ctx.fillStyle = name === r.dmg[0][0] ? '#ffd84a' : '#56e0ff'; ctx.fillRect(barX, y, Math.max(1, barW * v / topD) | 0, 6);
+    const lbl = Math.round(v / tot * 100) + '%'; text(lbl, P.x + P.w - 8 - tw(lbl), y, '#f4f6ff');
+    y += 10;
+  }
+  if (!r.dmg.length) text('NO DAMAGE RECORDED', P.x + 8, y, '#7d88b8');
+  button(L.back, 'BACK', '#f4f6ff', true);
+}
+function drawMissions() {
+  const { P, rowH, back } = missionsLayout();
+  panel(P);
+  text('MISSIONS', P.x + 8, P.y + 7, '#ffd84a', 2);
+  const n = meta.missions.length + '/' + MISSIONS.length;
+  text(n, P.x + P.w - 8 - tw(n), P.y + 9, '#6fe3ff');
+  MISSIONS.forEach((m, i) => {
+    const y = P.y + 26 + i * rowH, done = meta.missions.includes(m.id), x = P.x + 8;
+    ctx.strokeStyle = done ? '#56e0ff' : '#5a6ab0'; ctx.strokeRect(x + .5, y + 1.5, 7, 7);
+    if (done) { ctx.fillStyle = '#56e0ff'; ctx.fillRect(x + 2, y + 3, 4, 4); }
+    text(m.name, x + 12, y + 2, done ? '#7d88b8' : '#f4f6ff');
+    const rw = missionReward(m), dx = x + 12 + tw(m.name) + 8;
+    const room = Math.floor((P.x + P.w - 8 - tw(rw) - 6 - dx) / 6);   // fit narrow screens
+    const desc = m.desc.length > room ? m.desc.slice(0, Math.max(0, room - 1)) + '.' : m.desc;
+    text(desc, dx, y + 2, done ? '#3a4a7a' : '#aab4d0');
+    text(rw, P.x + P.w - 8 - tw(rw), y + 2, done ? '#3a4a7a' : m.ship ? '#6fe3ff' : '#ffd84a');
+  });
+  button(back, 'BACK', '#f4f6ff', true);
+}
+function drawGameOver() {
+  const srcs = Object.entries(S.dmgBy).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const h = 118 + srcs.length * 11 + (S.done.length ? 12 : 0);
+  const r = center(Math.min(230, W - 10), h); panel(r);
+  ctext(S.won && !S.endless ? 'VICTORY' : S.won ? 'ENDLESS RUN OVER' : S.quit ? 'RUN ENDED' : 'SHIP DESTROYED', r.y + 8, S.won ? '#ffd84a' : '#ff7090');
+  const row = (l, v, y, c = '#ffd84a') => { text(l, r.x + 12, y, '#aab4d0'); text(v, r.x + r.w - 12 - tw(v), y, c); };
+  row('TIME', clock(secs()), r.y + 24);
+  row('LEVEL', pad(S.lv, 2), r.y + 35);
+  row('SCORE', pad(S.score, 7) + (S.newBest ? ' BEST!' : ''), r.y + 46, S.newBest ? '#ff8a2a' : '#ffd84a');
+  row('BEST STREAK', String(S.bestStreak), r.y + 57);
+  row('SCRAP EARNED', '+' + S.payout, r.y + 68, '#6fe3ff');
+  text('DAMAGE BY WEAPON', r.x + 12, r.y + 84, '#ffd84a');
+  const top = srcs.length ? srcs[0][1] : 1, total = srcs.reduce((a, [, v]) => a + v, 0) || 1;
+  const barX = r.x + 12 + 60, barW = r.w - 24 - 60 - 66;
+  srcs.forEach(([name, v], i) => {
+    const y = r.y + 96 + i * 11;
+    text(name.length > 9 ? name.slice(0, 9) : name, r.x + 12, y, '#aab4d0');
+    ctx.fillStyle = '#1c2850'; ctx.fillRect(barX, y, barW, 6);
+    ctx.fillStyle = i === 0 ? '#ffd84a' : '#56e0ff'; ctx.fillRect(barX, y, Math.max(1, barW * v / top) | 0, 6);
+    const lbl = fmtK(v) + ' ' + Math.round(v / total * 100) + '%';
+    text(lbl, r.x + r.w - 12 - tw(lbl), y, '#f4f6ff');
+  });
+  let y = r.y + 96 + srcs.length * 11 + 4;
+  if (S.done.length) { ctext(S.done.length + (S.done.length > 1 ? ' MISSIONS' : ' MISSION') + ' COMPLETE', y, '#6fe3ff'); y += 12; }
+  if (!overDelay) ctext('TAP TO CONTINUE', y + 2, '#f4f6ff');
+}
+// Pause screen: the run's build, damage dealt by each source and damage per second.
+function drawPause() {
+  const { r, btns } = pauseLayout(); panel(r);
+  text('PAUSED', r.x + 8, r.y + 6, '#ffd84a', 2);
+  const info = SHIPS[S.ship].name + '  ' + clock(secs()) + (S.threat ? '  T' + S.threat : '');
+  text(info, r.x + r.w - 8 - tw(info), r.y + 10, '#aab4d0');
+  const t = Math.max(1, S.frames / 60);
+  const src = {};
+  for (const id of WEAPONS) if (S.L[id]) src[NAMES[id]] = { id, d: S.dmgBy[NAMES[id]] || 0 };
+  for (const [k, v] of Object.entries(S.dmgBy)) if (!src[k] && v >= 1) src[k] = { d: v };
+  const rows = Object.entries(src).sort((a, b) => b[1].d - a[1].d).slice(0, 8);
+  const total = Object.values(S.dmgBy).reduce((a, v) => a + v, 0);
+  const cDmg = r.x + r.w - 62, cDps = r.x + r.w - 8;
+  let y = r.y + 30;
+  text('BUILD', r.x + 8, y, '#ffd84a'); text('DAMAGE', cDmg - tw('DAMAGE'), y, '#7d88b8'); text('DPS', cDps - tw('DPS'), y, '#7d88b8');
+  y += 12;
+  for (const [name, o] of rows) {
+    let label = name, tag = '', tagCol = '#aab4d0';
+    if (o.id !== undefined) {
+      const k = EVOS.findIndex(e => e.base === o.id);
+      if (k >= 0 && S.evo[k]) { label = EVOS[k].name; tag = 'EVO'; tagCol = '#ffe066'; } else tag = 'LV' + S.L[o.id];
+      ctx.drawImage(iconFor(o.id), r.x + 8, y - 1, 8, 8);
+    }
+    text(label.slice(0, 11), r.x + 20, y, o.id !== undefined ? '#f4f6ff' : '#aab4d0');
+    if (tag) text(tag, r.x + 92, y, tagCol);
+    const dv = fmtK(o.d), ps = String(Math.round(o.d / t));
+    text(dv, cDmg - tw(dv), y, '#ffd84a'); text(ps, cDps - tw(ps), y, '#6fe3ff');
+    y += 10;
+  }
+  ctx.fillStyle = '#3a4a7a'; ctx.fillRect(r.x + 8, y, r.w - 16, 1); y += 4;
+  const tl = fmtK(total), tp = String(Math.round(total / t));
+  text('TOTAL', r.x + 20, y, '#aab4d0'); text(tl, cDmg - tw(tl), y, '#ffd84a'); text(tp, cDps - tw(tp), y, '#6fe3ff');
+  y += 13;
+  const SHORT = { 4: 'HULL', 5: 'THRUST', 6: 'MAGNET', 7: 'CLOCK', 16: 'AMP', 17: 'FUEL' };
+  const ps = PASSIVES.filter(id => S.L[id]).map(id => SHORT[id] + ' ' + S.L[id]).join('  ');
+  text(ps || 'NO PASSIVES YET', r.x + 8, y, '#7d88b8'); y += 11;
+  if (S.relics.length) {
+    text('RELICS', r.x + 8, y, '#c070ff');
+    S.relics.forEach((k, i) => ctx.drawImage(SP.relic[k], r.x + 48 + i * 10, y - 1));
+  }
+  const labels = ['RESUME', 'SETTINGS', 'QUIT'];
+  btns.forEach((b, i) => button(b, labels[i], i === 2 ? '#ff7090' : '#f4f6ff', i === pauseSel));
+}
+// ------------------------------------------------------------ control hints
+// Keycaps for the keyboard, face buttons for Xbox / PlayStation / Switch Pro. Hidden on touch.
+function keycap(x, y, label) {
+  const w = label.length === 1 || label.startsWith('ARR') ? 9 : tw(label) + 6;
+  ctx.fillStyle = '#5a6ab0'; ctx.fillRect(x, y + 1, w, 9);
+  ctx.fillStyle = '#2a3466'; ctx.fillRect(x, y, w, 9);
+  ctx.strokeStyle = '#8090c0'; ctx.strokeRect(x + .5, y + .5, w - 1, 8);
+  if (label.startsWith('ARR')) {   // arrow keys drawn as triangles
+    const cx = x + 4.5, cy = y + 4.5, d = { ARRU: [0, -1], ARRD: [0, 1], ARRL: [-1, 0], ARRR: [1, 0] }[label];
+    ctx.fillStyle = '#f4f6ff'; ctx.beginPath();
+    ctx.moveTo(cx + d[0] * 3, cy + d[1] * 3); ctx.lineTo(cx - d[0] * 2 + d[1] * 3, cy - d[1] * 2 + d[0] * 3); ctx.lineTo(cx - d[0] * 2 - d[1] * 3, cy - d[1] * 2 - d[0] * 3); ctx.fill();
+  } else text(label, x + (w - tw(label)) / 2 | 0, y + 1, '#f4f6ff');
+  return w;
+}
+const PAD_FACES = {   // standard gamepad positions: 0 bottom, 1 right, 2 left, 3 top
+  xbox:   { 0: ['A', '#3cb043'], 1: ['B', '#e23b3b'], 2: ['X', '#2a8cff'], 3: ['Y', '#e0b020'], start: 'MENU', rb: 'RB', lb: 'LB' },
+  ps:     { 0: ['cross', '#6fa8ff'], 1: ['circle', '#ff5a5a'], 2: ['square', '#ff8ad0'], 3: ['triangle', '#4ad0a0'], start: 'OPTIONS', rb: 'R1', lb: 'L1' },
+  switch: { 0: ['B', '#9aa3b8'], 1: ['A', '#9aa3b8'], 2: ['Y', '#9aa3b8'], 3: ['X', '#9aa3b8'], start: '+', rb: 'R', lb: 'L' },
+};
+function padButton(x, y, which) {
+  const f = PAD_FACES[padKind()];
+  if (which === 'start' || which === 'rb' || which === 'lb') return keycap(x, y, f[which]);
+  if (which === 'dpad') {   // a small plus for the d-pad / stick
+    ctx.fillStyle = '#8090c0'; ctx.fillRect(x + 3, y, 3, 9); ctx.fillRect(x, y + 3, 9, 3);
+    ctx.fillStyle = '#2a3466'; ctx.fillRect(x + 4, y + 4, 1, 1);
+    return 9;
+  }
+  const [sym, col] = f[which], cx = x + 4.5, cy = y + 4.5;
+  ctx.fillStyle = padKind() === 'ps' ? '#2a2e3a' : col; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.fill();
+  if (padKind() !== 'ps') { text(sym, x + 2, y + 1, '#ffffff'); return 9; }
+  ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath();
+  if (sym === 'cross') { ctx.moveTo(cx - 2, cy - 2); ctx.lineTo(cx + 2, cy + 2); ctx.moveTo(cx + 2, cy - 2); ctx.lineTo(cx - 2, cy + 2); }
+  else if (sym === 'circle') ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+  else if (sym === 'square') ctx.rect(cx - 2, cy - 2, 4, 4);
+  else { ctx.moveTo(cx, cy - 2.5); ctx.lineTo(cx + 2.5, cy + 2); ctx.lineTo(cx - 2.5, cy + 2); ctx.closePath(); }
+  ctx.stroke();
+  return 9;
+}
+// Each hint names an action; this picks the right key or button for the current device.
+const HINT_KEYS = {
+  nav:    { kb: ['W', 'A', 'S', 'D'], pad: ['dpad'] },
+  lr:     { kb: ['ARRL', 'ARRR'], pad: ['dpad'] },
+  ok:     { kb: ['SPACE'], pad: [0] },
+  back:   { kb: ['X'], pad: [1] },
+  reroll: { kb: ['R'], pad: [2] },
+  ban:    { kb: ['B'], pad: ['lb'] },
+  ult:    { kb: ['Q'], pad: [3] },
+  pause:  { kb: ['ESC'], pad: ['start'] },
+};
+function hintIcons(x, y, action) {
+  const keys = HINT_KEYS[action][inputMode === 'pad' ? 'pad' : 'kb'];
+  let w = 0;
+  for (const k of keys) w += (inputMode === 'pad' ? padButton(x + w, y, k) : keycap(x + w, y, k)) + 1;
+  return w - 1;
+}
+function hintWidth(action) {
+  const keys = HINT_KEYS[action][inputMode === 'pad' ? 'pad' : 'kb'];
+  return keys.reduce((a, k) => a + (typeof k === 'number' || k === 'dpad' ? 9 : k.length === 1 || String(k).startsWith('ARR') ? 9 : tw(inputMode === 'pad' ? PAD_FACES[padKind()][k] : k) + 6) + 1, 0) - 1;
+}
+function hintBar(items) {
+  if (inputMode === 'touch' || !items.length) return;
+  let gap = 10;
+  const size = () => items.reduce((a, [k, l]) => a + hintWidth(k) + 4 + tw(l), 0) + gap * (items.length - 1);
+  if (size() > W - 6) gap = 6;
+  for (const drop of ['back', 'lr']) if (size() > W - 6) items = items.filter(([k]) => k !== drop);   // narrow screens: least needed first
+  const parts = items.map(([a, l]) => hintWidth(a) + 4 + tw(l)), total = size();
+  ctx.fillStyle = '#05030fdd'; ctx.fillRect(0, H - 12, W, 12);
+  let x = (W - total) / 2 | 0;
+  items.forEach(([a, l], i) => { const w = hintIcons(x, H - 11, a); text(l, x + w + 4, H - 10, '#aab4d0'); x += parts[i] + gap; });
+}
+function stateHints() {
+  const menu = [['nav', 'MOVE'], ['ok', 'SELECT'], ['back', 'BACK']];
+  switch (state) {
+    case 'title': return [['nav', 'MOVE'], ['ok', 'SELECT']];
+    case 'splash': return [['ok', 'LAUNCH']];
+    case 'ships': return [['nav', 'SHIP'], ['lr', 'THREAT'], ['ok', 'LAUNCH'], ['reroll', 'SKINS'], ['back', 'BACK']];
+    case 'skins': return [['nav', 'MOVE'], ['ok', 'EQUIP'], ['back', 'BACK']];
+    case 'hangar': return hangarSell ? [['nav', 'MOVE'], ['ok', 'SELL'], ['back', 'BACK']] : [['nav', 'MOVE'], ['ok', 'BUY'], ['reroll', 'SELL'], ['back', 'BACK']];
+    case 'settings': return [['nav', 'MOVE'], ['lr', 'CHANGE'], ['back', 'BACK']];
+    case 'records': return [['nav', 'MOVE'], ['ok', 'OPEN'], ['back', 'BACK']];
+    case 'record': case 'missions': return [['back', 'BACK']];
+    case 'levelup':
+      if (luBan) return [['nav', 'MOVE'], ['ok', 'BANISH'], ['back', 'CANCEL']];
+      return [['nav', 'MOVE'], ['ok', 'PICK'], ...(canReroll() ? [['reroll', 'REROLL']] : []), ...(canBanish() ? [['ban', 'BANISH']] : [])];
+    case 'codex': return [['nav', 'MOVE'], ['back', 'BACK']];
+    case 'pause': return [['lr', 'MOVE'], ['ok', 'SELECT'], ['pause', 'RESUME']];
+    case 'confirm': case 'victory': return [['lr', 'MOVE'], ['ok', 'SELECT']];
+    case 'over': return overDelay ? [] : [['ok', 'CONTINUE']];
+    default: return [];
+  }
+}
+function drawToast() {
+  if (!toast) return;
+  const w = tw(toast.msg) + 16, r = { x: (W - w) / 2 | 0, y: 6, w, h: 17 };
+  panel(r); text(toast.msg, r.x + 8, r.y + 5, toast.col);
+}
+function draw() {
+  updateMusic();
+  drawScene();
+  hintBar(stateHints());
+}
+function drawScene() {
+  ctx.fillStyle = '#05030f'; ctx.fillRect(0, 0, W, H);
+  for (const s of stars[0]) { ctx.fillStyle = s.c; ctx.fillRect(s.x | 0, s.y | 0, 1, 1); }
+  for (const s of stars[1]) {
+    ctx.fillStyle = s.c; ctx.fillRect(s.x | 0, s.y | 0, 1, 1);
+    if (s.big) { ctx.fillRect((s.x | 0) - 1, s.y | 0, 3, 1); ctx.fillRect(s.x | 0, (s.y | 0) - 1, 1, 3); }
+  }
+  if (state === 'splash') {   // launch screen
+    const o = (H - 240) / 2 | 0, big = W >= 236 ? 4 : 3;
+    ctext('STARDRIFT', o + 34, '#ffd84a', big);
+    ctext('ROGUE RUN', o + 68, '#6fe3ff', 2);
+    ctx.drawImage(shipSprite(shipUnlocked(meta.ship) ? meta.ship : 0), W / 2 - 16, o + 92 + Math.sin(tick / 20) * 2 | 0, 32, 32);
+    const r = launchRect(), glow = (Math.sin(tick / 12) + 1) / 2;
+    ctx.fillStyle = `rgba(255,216,74,${.08 + glow * .12})`; ctx.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
+    button(r, 'LAUNCH', '#ffd84a', true);
+    return;
+  }
+  if (state === 'title') {
+    const o = (H - 240) / 2 | 0, big = W >= 236 ? 4 : 3;
+    ctext('STARDRIFT', o + 12, '#ffd84a', big);
+    ctext('ROGUE RUN', o + 44, '#6fe3ff', 2);
+    ctx.drawImage(shipSprite(shipUnlocked(meta.ship) ? meta.ship : 0), W / 2 - 16, o + 58, 32, 32);
+    ctext(inputMode === 'touch' ? 'DRAG ANYWHERE TO STEER' : 'STEER WITH ' + (inputMode === 'pad' ? 'THE STICK' : 'WASD OR ARROWS'), o + 93, '#aab4d0');
+    ctext('WEAPONS FIRE ON THEIR OWN', o + 103, '#aab4d0');
+    const sr = titleStart(), on = titleSel === 0 && inputMode !== 'touch';
+    button(sr, 'START RUN', ((tick >> 5) & 1) || on ? '#ffd84a' : '#c8a83a', on);
+    titleButtons().forEach((bt, i) => button(bt, bt.label, bt.col || '#f4f6ff', inputMode !== 'touch' && titleSel === i + 1));
+    drawToast();
+    return;
+  }
+  if (state === 'hangar') { drawHangar(); return; }
+  if (state === 'ships') { drawShips(); return; }
+  if (state === 'skins') { drawSkins(); return; }
+  if (state === 'codex') { drawCodex(); return; }
+  if (state === 'missions') { drawMissions(); return; }
+  if (state === 'records') { drawRecords(); return; }
+  if (state === 'settings') { drawSettings(); return; }
+  if (state === 'record') { drawRecord(); return; }
+  if (SECTORS[S.sector].bg !== '#05030f') {   // sector background tint behind the stars
+    ctx.globalAlpha = .6; ctx.fillStyle = SECTORS[S.sector].bg; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  }
+  const shaking = S.shake > 0 && !reduceMotion && settings.shake;
+  if (shaking) { ctx.save(); const k = Math.min(4, S.shake / 4); ctx.translate((Math.random() * 2 - 1) * k | 0, (Math.random() * 2 - 1) * k | 0); }
+  drawWorld();
+  if (shaking) ctx.restore();
+  drawSectorFx();
+  drawHud();
+  if (state === 'play') drawJoy();
+  if (state === 'levelup') drawLevelUp();
+  if (state === 'pause') drawPause();
+  if (state === 'confirm') {
+    const { r, btns } = confirmLayout(); panel(r);
+    ctext('QUIT THIS RUN?', r.y + 10, '#ffd84a', 2);
+    ctext('IT ENDS AS A GAME OVER.', r.y + 34, '#aab4d0');
+    ctext('YOU KEEP THE SCRAP EARNED:', r.y + 46, '#aab4d0');
+    ctext('+' + runPayout() + ' SCRAP', r.y + 60, '#6fe3ff');
+    button(btns[0], 'KEEP PLAYING', '#f4f6ff', confirmSel === 0);
+    button(btns[1], 'QUIT RUN', '#ff7090', confirmSel === 1);
+  }
+  if (state === 'victory') {
+    const { r, btns } = victoryLayout(); panel(r);
+    ctext('VICTORY!', r.y + 10, '#ffd84a', 3);
+    ctext('DREADNOUGHT DESTROYED', r.y + 36, '#ff8a2a');
+    const row = (l, v, y, c = '#ffd84a') => { text(l, r.x + 16, y, '#aab4d0'); text(v, r.x + r.w - 16 - tw(v), y, c); };
+    row('TIME', clock(secs()), r.y + 54); row('THREAT', String(S.threat), r.y + 65); row('SCORE', pad(S.score, 7), r.y + 76);
+    row('SCRAP SO FAR', '+' + runPayout(), r.y + 87, '#6fe3ff');
+    if (S.unlocked) ctext('THREAT ' + (S.threat + 1) + ' UNLOCKED', r.y + 103, '#ff8a2a');
+    button(btns[0], 'GO ENDLESS', '#ff8a2a', victorySel === 0);
+    button(btns[1], 'END RUN', '#f4f6ff', victorySel === 1);
+  }
+  if (state === 'over') { drawGameOver(); drawToast(); }
+}
+
+// ------------------------------------------------------------ sizing + loop
+// The shorter screen side is always 240 game pixels; the longer side grows to match
+// the screen's shape, so the game fills any iPad, iPhone or window in either orientation.
+function fit() {
+  const r = stage.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const ratio = Math.max(r.width, r.height) / Math.min(r.width, r.height);
+  const long = Math.min(560, Math.round(SHORT * ratio));
+  const nw = r.width >= r.height ? long : SHORT, nh = r.width >= r.height ? SHORT : long;
+  if (nw === W && nh === H) return;
+  W = nw; H = nh;
+  cv.width = W; cv.height = H; ctx.imageSmoothingEnabled = false;
+  makeStars();
+  if (S) { S.px = Math.max(0, Math.min(W - 16, S.px)); S.py = Math.max(12, Math.min(H - 22, S.py)); }
+  draw();
+}
+const ro = new ResizeObserver(fit); ro.observe(stage);
+
+let last = performance.now(), acc = 0;
+function loop(now) {
+  acc += Math.min(100, now - last); last = now;
+  while (acc >= STEP) { step(); acc -= STEP; }
+  draw();
+  requestAnimationFrame(loop);
+}
+recoverLive();
+makeStars();
+fit();
+draw();
+requestAnimationFrame(loop);
+startMusic();   // some browsers allow music straight away; the rest start on the first tap
+
+
+// Offline support when installed from your own server (ignored where not allowed)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+}
+}
+</script>
+</body>
+</html>
