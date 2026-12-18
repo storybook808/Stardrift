@@ -1,0 +1,35 @@
+// Cache-first service worker so Stardrift works offline once installed.
+const CACHE = 'stardrift-v31';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
+  './music/flight-deck-protocol.mp3', './music/sector-seven-breach.mp3', './music/hyper-drive-engagement.mp3',
+  './music/vector-escape.mp3', './music/iron-orbit-clash.mp3'];
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  self.clients.claim();
+});
+const sameOrigin = url => new URL(url).origin === location.origin;
+// Safari asks for audio in byte ranges; answer those from the cached copy so music also plays offline.
+async function rangeResponse(req, range) {
+  let res = await caches.match(req.url);
+  if (!res) {
+    res = await fetch(req.url);
+    if (res.ok && sameOrigin(req.url)) (await caches.open(CACHE)).put(req.url, res.clone());
+  }
+  const buf = await res.arrayBuffer(), m = /bytes=(\d*)-(\d*)/.exec(range) || [];
+  const start = m[1] ? +m[1] : 0, end = Math.min(m[2] ? +m[2] : buf.byteLength - 1, buf.byteLength - 1);
+  return new Response(buf.slice(start, end + 1), { status: 206, headers: {
+    'Content-Type': res.headers.get('Content-Type') || 'audio/mpeg', 'Accept-Ranges': 'bytes',
+    'Content-Range': `bytes ${start}-${end}/${buf.byteLength}`, 'Content-Length': String(end - start + 1) } });
+}
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET') return;
+  const range = e.request.headers.get('range');
+  if (range && sameOrigin(e.request.url)) { e.respondWith(rangeResponse(e.request, range)); return; }
+  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
+    if (res.ok && res.status === 200 && sameOrigin(e.request.url)) {
+      const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy));
+    }
+    return res;
+  })));
+});
