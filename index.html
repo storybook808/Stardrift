@@ -455,23 +455,36 @@ const TRACKS = {
   boss: [{ file: 'music/iron-orbit-clash.mp3', name: 'IRON ORBIT CLASH' }],
 };
 const MUSIC_VOLS = [0, .25, .5, .75, 1], MUSIC_MIX = .45;
-// One audio element, unlocked by the first tap, switches tracks with a short fade
-// (iPad Safari only reliably plays an element that was started from a tap).
-let bgm = null, bgmGain = null, curTrack = null, runTrack = 0, fade = 1;
+// Music plays through Web Audio buffers, not an <audio> element: iOS treats a playing media
+// element as a Now Playing session and shows it in the Dynamic Island and on the Lock Screen.
+// Only the two most recent tracks stay decoded, to keep memory down on phones.
+let musicGain = null, src = null, srcStart = 0, srcOffset = 0, curTrack = null, loadingFile = null, loadSeq = 0, runTrack = 0, fade = 1;
 const trackPos = {};   // where each track was, so the run music resumes after a boss
+const buffers = new Map(), pending = {};
+const isRunTrack = file => TRACKS.run.some(t => t.file === file);
+function getBuffer(file) {
+  if (buffers.has(file)) { const b = buffers.get(file); buffers.delete(file); buffers.set(file, b); return Promise.resolve(b); }
+  return pending[file] || (pending[file] = fetch(file).then(r => r.arrayBuffer())
+    .then(data => new Promise((ok, fail) => ac.decodeAudioData(data, ok, fail)))
+    .then(buf => { buffers.set(file, buf); while (buffers.size > 2) buffers.delete(buffers.keys().next().value); return buf; })
+    .finally(() => { delete pending[file]; }));
+}
+function musicPos() {
+  if (!src) return trackPos[curTrack] || 0;
+  const t = srcOffset + ac.currentTime - srcStart;
+  return src.loop ? t % src.buffer.duration : t;
+}
+function stopSrc() {   // stop the current track, remembering where it was
+  if (!src) return;
+  if (curTrack) trackPos[curTrack] = musicPos();
+  src.onended = null; try { src.stop(); } catch (e) {}
+  src = null;
+}
 function startMusic() {
-  if (!settings.music || document.hidden) return;
+  if (!settings.music || document.hidden || !ac) return;
   try {
-    if (!bgm) {
-      bgm = new Audio(); bgm.preload = 'auto';
-      bgm.addEventListener('ended', () => {   // run tracks play through, then the next one starts
-        if (TRACKS.run.some(t => t.file === curTrack)) { trackPos[curTrack] = 0; runTrack = (runTrack + 1) % TRACKS.run.length; }
-      });
-    }
-    // Volume goes through Web Audio: iPad Safari ignores an audio element's own volume.
-    if (ac && !bgmGain) { bgmGain = ac.createGain(); bgmGain.gain.value = 0; ac.createMediaElementSource(bgm).connect(bgmGain).connect(ac.destination); }
-    if (!curTrack) loadTrack(wantedTrack());
-    if (bgm.paused) bgm.play().catch(() => {});
+    if (!musicGain) { musicGain = ac.createGain(); musicGain.gain.value = 0; musicGain.connect(ac.destination); }
+    if (!src && !loadingFile) loadTrack(curTrack || wantedTrack());
   } catch (e) {}
 }
 function musicMood() {
@@ -482,31 +495,42 @@ function musicMood() {
 }
 function wantedTrack() { const m = musicMood(); return (m === 'run' ? TRACKS.run[runTrack] : TRACKS[m][0]).file; }
 function loadTrack(file) {
-  if (curTrack && bgm.currentTime) trackPos[curTrack] = bgm.currentTime;
-  curTrack = file;
-  bgm.src = file; bgm.loop = !TRACKS.run.some(t => t.file === file);
-  const at = trackPos[file] || 0;
-  if (at) bgm.addEventListener('loadedmetadata', () => { try { bgm.currentTime = at; } catch (e) {} }, { once: true });
-  bgm.play().catch(() => {});
+  stopSrc();
+  curTrack = file; loadingFile = file;
+  const seq = ++loadSeq;
+  getBuffer(file).then(buf => {
+    if (seq !== loadSeq) return;
+    loadingFile = null;
+    if (!settings.music || document.hidden) return;
+    const s = ac.createBufferSource();
+    s.buffer = buf; s.loop = !isRunTrack(file); s.connect(musicGain);
+    let at = trackPos[file] || 0; if (at >= buf.duration) at = 0;
+    srcOffset = at; srcStart = ac.currentTime; s.start(0, at); src = s;
+    s.onended = () => {   // run tracks play through, then the next one starts
+      if (src !== s) return;
+      src = null; trackPos[file] = 0;
+      if (isRunTrack(file)) runTrack = (runTrack + 1) % TRACKS.run.length;
+    };
+  }).catch(() => { if (seq === loadSeq) loadingFile = null; });
 }
 function musicNewRun() {   // each run starts the next run track from the top
   runTrack = (runTrack + 1) % TRACKS.run.length; trackPos[TRACKS.run[runTrack].file] = 0;
   trackPos[TRACKS.boss[0].file] = 0;
 }
 function updateMusic() {   // each frame: fade between tracks and ease toward the set volume
-  if (!bgm) return;
-  if (!settings.music) { if (!bgm.paused) bgm.pause(); return; }
+  if (!musicGain) return;
+  if (!settings.music) { stopSrc(); return; }
   const want = wantedTrack();
   if (want !== curTrack) {   // fade the old track out, then swap
     fade = Math.max(0, fade - .04);
-    if (fade === 0 || bgm.paused) { if (want === TRACKS.boss[0].file) trackPos[want] = 0; loadTrack(want); }
+    if (fade === 0 || !src) { if (want === TRACKS.boss[0].file) trackPos[want] = 0; loadTrack(want); }
   } else fade = Math.min(1, fade + .02);
   // MUSIC_MIX keeps music under the sound effects; a little quieter again during a run, lower still when paused
   const vol = MUSIC_MIX * MUSIC_VOLS[settings.music] * fade * (state === 'play' || state === 'levelup' ? .75 : 1)
     * (state === 'pause' || state === 'confirm' || (state === 'settings' && setFrom === 'pause') ? .35 : 1);
-  if (bgmGain) bgmGain.gain.value += (vol - bgmGain.gain.value) * .15; else bgm.volume = Math.max(0, Math.min(1, vol));
+  musicGain.gain.value += (vol - musicGain.gain.value) * .15;
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && bgm) bgm.pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopSrc(); else startMusic(); });
 // Any finished tap, click or key press anywhere on the page can unlock sound
 for (const ev of ['touchend', 'click', 'keyup']) document.addEventListener(ev, () => unlockAudio(), { passive: true });
 function tone(f0, f1, dur, type = 'square', vol = .04) {
@@ -1055,8 +1079,8 @@ function aimedShot(x, y, speed, spread = [0]) {
   for (const d of spread) S.eb.push({ x, y, vx: Math.cos(a0 + d) * speed, vy: Math.sin(a0 + d) * speed });
 }
 function updateDread(e) {
-  if (e.y < 14) { e.y += .4; return; }
-  e.x = W / 2 - 32 + Math.sin(e.t / 150) * (W / 2 - 52);
+  if (e.t0 === undefined) { if (e.y < 14) { e.y += .4; return; } e.t0 = e.t; }
+  e.x = W / 2 - 32 + Math.sin((e.t - e.t0) / 150) * (W / 2 - 52);
   const f = e.hp / e.maxhp, ph = f > .66 ? 1 : f > .33 ? 2 : 3;
   if (ph !== e.ph) { e.ph = ph; S.shake = 16; e.flash = 12; sfx.warn(); }
   const x = ecx(e), y = ecy(e) + 14;
@@ -1076,9 +1100,10 @@ function updateDread(e) {
 function updateBoss(e) {
   e.t++;
   if (e.kind === 'dread') { updateDread(e); return; }
-  if (e.y < 20) { e.y += .5; return; }
-  const rage = e.hp < e.maxhp / 2, x = ecx(e), y = ecy(e) + 6;
-  e.x = W / 2 - 16 + Math.sin(e.t / (e.kind === 'hive' ? 90 : 110)) * (W / 2 - 34);
+  // e.t0 marks when the boss finished flying in, so its sway starts from the centre instead of jumping sideways
+  if (e.t0 === undefined) { if (e.y < 20) { e.y += .5; return; } e.t0 = e.t; }
+  const rage = e.hp < e.maxhp / 2, x = ecx(e), y = ecy(e) + 6, mt = e.t - e.t0;
+  e.x = W / 2 - 16 + Math.sin(mt / (e.kind === 'hive' ? 90 : 110)) * (W / 2 - 34);
   if (e.kind === 'mothership') {
     if (e.t % (rage ? 70 : 100) === 0 && S.eb.length < 220) {
       const n = rage ? 14 : 10;
@@ -1087,7 +1112,7 @@ function updateBoss(e) {
     if (e.t % (rage ? 40 : 60) === 0) aimedShot(x, y, 1.7, [-.22, 0, .22]);
   } else {
     // Hive Queen: sways, sprays a rotating spiral, and births drones.
-    e.y = 20 + Math.sin(e.t / 45) * 8;
+    e.y = 20 + Math.sin(mt / 45) * 8;
     if (e.t % 210 < 120 && e.t % 6 === 0 && S.eb.length < 220) {
       const arms = rage ? 3 : 2;
       for (let k = 0; k < arms; k++) { const a = e.t * .09 + k * Math.PI * 2 / arms; S.eb.push({ x, y, vx: Math.cos(a) * 1.05, vy: Math.sin(a) * 1.05 }); }
