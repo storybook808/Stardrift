@@ -58,6 +58,8 @@ GBA controls: D-pad moves, A selects, B backs out, START pauses, A, L or R fires
 
 A headless test harness (`gba/test_harness.c`, needs `libmgba-dev`) drives the ROM through menus, weapons, bosses and a full win.
 
+`gba/cover.jpg` is a square cover for the GBA edition, sized for emulator libraries such as Delta on iPhone and iPad. In Delta, long-press the game and choose **Change Artwork**, then pick the image.
+
 Prebuilt ROMs are attached to [Releases](../../releases) rather than committed.
 
 ## Repository layout
@@ -68,7 +70,7 @@ manifest.webmanifest    PWA manifest
 sw.js                   offline service worker (bump CACHE on every release)
 icon-*.png, apple-touch-icon.png
 music/                  five MP3 tracks used by both editions
-gba/                    Game Boy Advance port (C, linker script, asset converters)
+gba/                    Game Boy Advance port (C, linker script, asset converters, cover.jpg)
 docs/                   cover art and the GitHub social preview image
 .nojekyll               tells GitHub Pages to serve the files as-is
 ```
@@ -76,7 +78,7 @@ docs/                   cover art and the GitHub social preview image
 ## Credits
 
 - Game design, code and pixel art made with Claude (Anthropic). The sprites are drawn in code; no image generator was used for them.
-- Cover art (`docs/`) generated with Google Gemini.
+- Cover art (`docs/` and the GBA cover `gba/cover.jpg`) generated with Google Gemini.
 - Music generated with Google Gemini: *Flight Deck Protocol*, *Sector Seven Breach*, *Hyper-Drive Engagement*, *Vector Escape* and *Iron Orbit Clash*.
 - Pixel font: [Silkscreen](https://fonts.google.com/specimen/Silkscreen) by Jason Kottke (SIL Open Font License).
 
@@ -87,4 +89,4 @@ This game was made with AI tools. The code and in-game pixel art were made with 
 ## License
 
 - **Code:** [MIT](LICENSE). Copyright (c) 2026 storybook808.
-- **Music and art:** [CC0 1.0](LICENSE-ASSETS), public domain. This covers `music/`, the cover art in `docs/`, the sprite art inside `index.html` and `gba/art.json`, and the icon PNGs. Use them for anything, with no credit needed.
+- **Music and art:** [CC0 1.0](LICENSE-ASSETS), public domain. This covers `music/`, the cover art in `docs/` and `gba/cover.jpg`, the sprite art inside `index.html` and `gba/art.json`, and the icon PNGs. Use them for anything, with no credit needed.
