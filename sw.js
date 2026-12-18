@@ -1,11 +1,12 @@
 // Cache-first service worker so Stardrift works offline once installed.
-const CACHE = 'stardrift-v31';
+// GitHub Pages shares one origin across a user's sites, so only Stardrift's own caches are ever deleted.
+const CACHE = 'stardrift-v32';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   './music/flight-deck-protocol.mp3', './music/sector-seven-breach.mp3', './music/hyper-drive-engagement.mp3',
   './music/vector-escape.mp3', './music/iron-orbit-clash.mp3'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('stardrift-') && k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 const sameOrigin = url => new URL(url).origin === location.origin;
@@ -14,6 +15,7 @@ async function rangeResponse(req, range) {
   let res = await caches.match(req.url);
   if (!res) {
     res = await fetch(req.url);
+    if (!res.ok) return res;
     if (res.ok && sameOrigin(req.url)) (await caches.open(CACHE)).put(req.url, res.clone());
   }
   const buf = await res.arrayBuffer(), m = /bytes=(\d*)-(\d*)/.exec(range) || [];

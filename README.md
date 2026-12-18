@@ -51,8 +51,7 @@ See [`gba/README.txt`](gba/README.txt). In short:
 
 ```sh
 sudo apt install gcc-arm-none-eabi ffmpeg python3
-mkdir -p gba/music && cp music/*.mp3 gba/music/     # the build converts these to 8-bit PCM
-./gba/build.sh                 # writes gba/Stardrift.gba
+./gba/build.sh                 # converts music/*.mp3 to 8-bit PCM, writes gba/Stardrift.gba
 ```
 
 GBA controls: D-pad moves, A selects, B backs out, START pauses, A, L or R fires your ultimate. On level-up, B rerolls, L banishes and SELECT skips.
