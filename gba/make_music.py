@@ -4,9 +4,12 @@ import subprocess, sys, os
 RATE = 13379
 TRACKS = ["flight-deck-protocol", "iron-orbit-clash", "sector-seven-breach", "hyper-drive-engagement", "vector-escape"]
 here = os.path.dirname(os.path.abspath(__file__))
+# MP3s live in the repo's top-level music/ folder; a local gba/music/ copy wins if present.
+mdir = os.path.join(here, "music")
+if not os.path.isdir(mdir): mdir = os.path.join(here, "..", "music")
 blob = bytearray(); offs = []
 for t in TRACKS:
-    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(here, "music", t + ".mp3"), "-ac", "1", "-ar", str(RATE),
+    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(mdir, t + ".mp3"), "-ac", "1", "-ar", str(RATE),
                           "-af", "loudnorm=I=-15:TP=-1.0:LRA=11", "-f", "s8", "-"], check=True, capture_output=True).stdout
     pcm = pcm[: len(pcm) // 4 * 4]
     # short fades so loops and restarts don't click
