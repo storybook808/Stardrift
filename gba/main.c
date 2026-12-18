@@ -1,6 +1,6 @@
 // Stardrift: Rogue Run, the GBA edition of the web game.
 // Weapons fire automatically. Collect XP gems, level up, pick 1 of 3 upgrades.
-// Scrap buys permanent hangar upgrades; missions unlock ships; the Dreadnought waits at 10:00.
+// Scrap buys permanent hangar upgrades; missions unlock ships; the Dreadnought waits at 6:00.
 #include "types.h"
 #include "gfx.h"
 #include "music.h"
@@ -248,7 +248,7 @@ typedef struct {
     u32 mastery[18];
     u32 ek[11];
     struct { u8 ship, threat, won, lv; u32 secs, score; } hist[8];
-    u8 nhist, pad[3];
+    u8 nhist, unlock_all, pad[2];   // unlock_all: the Settings easter egg
     u32 sum;
 } Save;
 EWRAM_BSS static Save sv;
@@ -359,6 +359,7 @@ enum { SRC_RAM = UP_N, SRC_ULT, SRC_RELIC, SRC_BOMB, SRC_N };
 #define EVO 200
 #define RELIC 300
 #define RELIC_SKIP 399
+#define RISK 400
 #define MAX_WEAPONS 4
 static const char *const up_name[SRC_N] = {
     "BLASTER", "MISSILES", "ORBITERS", "NOVA", "HULL", "THRUSTERS", "MAGNET", "OVERCLOCK", "CHAIN ZAP", "REAR GUN",
@@ -373,7 +374,7 @@ static const char *const up_desc[UP_N][5] = {
     { "HOMING MISSILE", "FASTER RELOAD", "TWO MISSILES", "HEAVIER WARHEADS", "THREE MISSILES" },
     { "ONE SHIELD ORB", "TWO ORBS", "THREE ORBS", "FOUR ORBS", "WIDER FASTER ORBS" },
     { "PULSE BLAST NEARBY", "BIGGER RADIUS", "MORE DAMAGE", "FASTER PULSE", "MEGA PULSE" },
-    { "+1 MAX HP AND REPAIR" }, { "+MOVE SPEED" }, { "+PICKUP RANGE" }, { "-10% COOLDOWNS" },
+    { "+1 MAX HP AND +1 HP" }, { "+MOVE SPEED" }, { "+PICKUP RANGE" }, { "-10% COOLDOWNS" },
     { "ZAPS 3 ENEMIES", "FASTER ZAPS", "ZAPS 4 ENEMIES", "HARDER ZAPS", "ZAPS 6 ENEMIES" },
     { "COVERS YOUR FLANKS", "FASTER FIRE", "THREE-WAY SHOTS", "HEAVIER SHOTS", "FIVE-WAY FAN" },
     { "LOBS PROXIMITY MINES", "FASTER LOBS", "BIGGER BLAST", "HEAVIER BLAST", "TWIN MINES" },
@@ -399,7 +400,7 @@ static const char *const dex_ename[11] = { "ASTEROID", "IRON ROCK", "SPLITTER", 
     "DART", "TURRET", "MOTHERSHIP", "HIVE QUEEN", "DREADNOUGHT" };
 static const char *const dex_edesc[11] = { "DRIFTS DOWN, BREAKS ON IMPACT", "ARMORED, SHRUGS OFF RAMS",
     "BREAKS INTO TWO SHARDS", "FAST FRAGMENT OF A SPLITTER", "HUNTS YOUR SHIP", "ITS SHIELD SOAKS DAMAGE",
-    "IMMUNE SPINNING IN, CHARGES", "FIRES AIMED BULLETS", "BOSS. BULLET WALLS", "BOSS. SPAWNS DRONES", "FINAL BOSS AT 10:00" };
+    "IMMUNE SPINNING IN, CHARGES", "FIRES AIMED BULLETS", "BOSS. BULLET WALLS", "BOSS. GUARDS AND BLINKS", "FINAL BOSS AT 6:00" };
 // Weapon evolutions: a maxed weapon plus its partner passive at level 3+ can evolve from a supply crate.
 typedef struct { const char *name; u8 base, pass; const char *desc; } Evo;
 static const Evo EVOS[12] = {
@@ -449,16 +450,27 @@ static const Mission MISSIONS[MISSION_N] = {
     { "BEYOND", "SURVIVE 15:00", 400, -1 },
 };
 static const char *const THREAT_MODS[11] = { "NORMAL DIFFICULTY", "ENEMIES +12% HP PER LEVEL", "ELITES TWICE AS COMMON",
-    "BOSSES EVERY 1:40", "ENEMY SHOTS 20% FASTER", "-1 STARTING HP", "NEW ENEMIES 1:00 SOONER", "ELITE MODIFIERS FROM 2:00",
-    "REPAIRS HEAL HALF", "DREADNOUGHT +50% HP", "EVERYTHING 25% TOUGHER" };
+    "BOSSES EVERY 1:40", "ENEMY SHOTS 20% FASTER", "-1 STARTING HP", "NEW ENEMIES 1:00 SOONER", "ELITE MODIFIERS FROM 1:30",
+    "REPAIRS HEAL 1 HP", "DREADNOUGHT +50% HP", "EVERYTHING 25% TOUGHER" };
 static const char *const RELIC_NAME[10] = { "VAMPIRIC CORE", "GLASS CANNON", "CHAIN REACTOR", "PHASE SHIFTER", "GRAVITY WELL",
     "HOT REACTOR", "SCRAP HOARD", "THORN PLATING", "LUCKY DICE", "SURGE CELL" };
 static const char *const RELIC_DESC[10] = { "HEAL 1 HP PER 40 KILLS", "DOUBLE DAMAGE, 1 MAX HP", "KILLS MAY EXPLODE",
     "LONGER SAFETY, 10% DODGE", "2X MAGNET, +25% XP", "ALL COOLDOWNS -15%", "DOUBLE SCRAP PICKUPS", "GETTING HIT BLASTS AREA",
     "+2 REROLLS, +1 PER BOSS", "ULTIMATE CHARGES FASTER" };
-static const char *const SECTOR_NAME[4] = { "DEEP SPACE", "NEBULA", "ION STORM", "ASTEROID BELT" };
-static const char *const SECTOR_DESC[4] = { "CALM BEFORE THE STORM", "VISIBILITY REDUCED", "MAGNET WEAKENED", "HEAVY ROCK WAVES" };
-static const u16 SECTOR_BG[4] = { 0x0400, 0x0C02, 0x0C40, 0x0021 };    // backdrop colours (15-bit)
+// Random events: 25 s each, good or bad, with 35-55 s of quiet between. Index 0 is "no event".
+#define EV_N 7
+static const char *const SECTOR_NAME[EV_N] = { "DEEP SPACE", "NEBULA", "ION STORM", "METEOR SHOWER", "SOLAR WIND", "SALVAGE FIELD", "STARFALL" };
+static const char *const SECTOR_DESC[EV_N] = { "", "VISIBILITY REDUCED", "MAGNET WEAKENED", "HEAVY ROCK WAVES",
+    "WEAPONS FIRE 30% FASTER", "DOUBLE SCRAP", "DOUBLE XP" };
+static const u16 SECTOR_BG[EV_N] = { 0x0400, 0x0C02, 0x0C40, 0x0021, 0x0023, 0x0040, 0x0C20 };    // backdrop colours (15-bit)
+#define EV_BAD(k) ((k) >= 1 && (k) <= 3)
+// Risk cards: give something up now for power later or a bigger score. Each can be taken once a run.
+#define RISK_N 8
+static const char *const RISK_NAME[RISK_N] = { "BLOOD PACT", "HIGH STAKES", "SWARM CALL", "NO REPAIRS", "INVESTMENT",
+    "HOT SHOTS", "SCRAP BET", "OVERHEAT" };
+static const char *const RISK_DESC[RISK_N] = { "-1 MAX HP, +25% DAMAGE", "FOES +25% HP, SCORE X1.5", "+40% FOES, +40% XP",
+    "NO REPAIR KITS, SCORE X2", "+2 LEVELS AFTER A BOSS", "FAST SHOTS, SCORE X1.5", "LOSE 1 HP, +50% SCRAP",
+    "-20% COOLDOWN, FAST FOES" };
 enum { AF_NONE, AF_FAST, AF_ARMORED, AF_VOLATILE, AF_SPLITTING, AF_REFLECT };
 enum { PW_OVER, PW_VAC, PW_WARP, PW_BOMB };
 static const char *const POWER_NAME[4] = { "OVERCHARGE", "VACUUM", "TIME WARP", "BOMB" };
@@ -489,6 +501,7 @@ static void skin_progress(int k, u32 *c, u32 *n) {
     }
 }
 static int skin_unlocked(int k) {
+    if (sv.unlock_all) return 1;
     if (k < 4) return ship_unlocked(k);
     u32 c, n; skin_progress(k, &c, &n); return c >= n;
 }
@@ -511,8 +524,8 @@ static int ship_skin(int i) { int k = sv.skin[i]; return k < SKIN_N && skin_unlo
 #define MAX_VORT 3
 #define MAX_BLASTS 16
 #define BOSS_EVERY (120 * 60)
-#define FINAL_AT (600 * 60)
-#define SECTOR_LEN (180 * 60)
+#define FINAL_AT (360 * 60)
+#define EVENT_LEN (25 * 60)
 #define DART_ENTER 50
 #define DART_TRACK 40
 #define DART_LOCK 22
@@ -523,6 +536,7 @@ typedef struct {
     s16 t, slowT, frozenT, stopY;
     s32 x, y, vx, vy, hp, shield;
     s16 sx, sy, hx, hy, curl, nx, ny; u16 rot;      // darts: path and heading (rot in 1/256 of a 256-step turn)
+    u8 guard, ga;                                  // Hive Queen guard drone and its orbit angle
 } Enemy;
 typedef struct { u8 on, src, spr, nhit; s8 pierce; u8 hit[3]; u8 ang; s32 x, y, vx, vy, d; } Shot;   // ang: SPR_AIM heading
 // Missiles fly at a heading and can only turn a little each frame (a fixed turn radius).
@@ -551,7 +565,10 @@ static struct Run {
     u8 won, endless, final_spawned, warn_final, quit, new_best, unlocked, bossHit, cleanBoss;
     int victoryT;
     int power[3];
-    int sector, secBanner, vamp, ionFlash;
+    int sector, secBanner, vamp, ionFlash, evT, lastEv; u32 nextEv;   // sector = current random event (0 none)
+    u8 risks; u8 norepair; int invest; s32 scoremul, riskhp, riskrate, riskspd, riskcd, ebnow;   // risk cards (8.8)
+    u32 end_at; int endless_bosses;
+    int boss_blink, boss_hx, boss_hy, boss_guards;   // Hive Queen: blink timer, home point, live guards
     int rerolls, banish;
     u32 wk[UP_N], ek[11];
     s16 mb[UP_N]; u8 starsAt[UP_N];
@@ -596,14 +613,25 @@ static s32 dur(void) { return 256 + 38 * R.L[U_FUEL]; }
 static int cd_scale(int base) { return (int)(((s32)base * (10 - R.L[U_CLOCK]) * R.cdmod + 2559) / 2560); }
 static int ecx(const Enemy *e) { return (e->x >> 8) + e->s / 2; }
 static int ecy(const Enemy *e) { return (e->y >> 8) + e->s / 2; }
-static int immune(const Enemy *e) { return e->type == E_DART && e->phase == 0; }
-static s32 hp_scale(void) {   // enemy HP multiplier (8.8): threat, plus endless growth
-    s32 k = R.diff;
-    if (R.endless && R.frames > FINAL_AT) k = k * (256 + (s32)(38 * (R.frames - FINAL_AT) / 3600)) >> 8;
+static int immune(const Enemy *e) { return (e->type == E_DART && e->phase == 0) || (e->type == E_BOSS && R.boss_blink > 0); }
+// Endless: frames since the Dreadnought fell. Enemy HP grows 20% a minute (compounding, capped at 30 minutes),
+// and spawn rate, speed and shot speed climb too, so each extra minute is harder than the last.
+static s64 imin64(s64 a, s64 b) { return a < b ? a : b; }
+static u32 end_frames(void) { return R.endless && R.frames > R.end_at ? R.frames - R.end_at : 0; }
+static s32 hp_scale(void) {   // enemy HP multiplier (8.8): threat, risk cards, plus endless growth
+    s32 k = R.diff * R.riskhp >> 8;
+    u32 f = end_frames(); if (f > 30 * 3600) f = 30 * 3600;
+    for (u32 m = f / 3600; m; m--) k = k * 307 >> 8;
+    return k + (k / 5) * (s32)(f % 3600) / 3600;
+}
+static s32 enemy_spd(void) {   // 8.8
+    s32 k = (256 + 8 * R.threat) * R.riskspd >> 8;
+    if (R.endless) k = k * imin(384, 256 + (int)(10 * end_frames() / 3600)) >> 8;
     return k;
 }
 static int weapons_held(void) { int n = 0; for (int i = 0; i < 12; i++) if (R.L[WEAPONS[i]]) n++; return n; }
 static int streak_mul2(void) { return imin(8, 2 + R.streak / 25); }   // streak multiplier in halves
+static u32 pts(u32 base, int sm) { return (u32)((u64)base * (u32)sm / 2 * (u32)R.scoremul >> 8); }   // risk cards raise scoremul
 static void note(const char *s, int bank) { R.note[0] = 0; str_cat(R.note, s); R.note_t = 70; R.note_bank = bank; }
 
 // ---------------------------------------------------------------- save
@@ -784,36 +812,45 @@ static Enemy *spawn_enemy(int force) {
         e->x = FP(rnd(W - 16)); e->y = FP(-16);
         e->vx = rnd(97) - 48; e->vy = 110 + rnd(120) + imin(240, t);
         hp = type == E_IRON ? 12 + t / 25 : type == E_SPLIT ? 5 + t / 50 : 3 + t / 60;
-        int k = 256 + 8 * R.threat; e->vx = e->vx * k >> 8; e->vy = e->vy * k >> 8;
+        int k = enemy_spd(); e->vx = e->vx * k >> 8; e->vy = e->vy * k >> 8;
     }
     s32 hp8 = hp * 256;
-    // Elite modifiers: from 4:00 (2:00 at threat 7+), some enemies roll a trait shown by a coloured ring.
-    int affT = R.threat >= 7 ? 120 : 240;
+    // Elite modifiers: from 3:00 (1:30 at threat 7+), some enemies roll a trait shown by a coloured ring.
+    int affT = R.threat >= 7 ? 90 : 180;
     if (!e->elite && t >= affT && rnd(100) < imin(25, 8 + (t - affT) / 24)) {
         e->affix = (u8)(1 + rnd(5));
         hp8 = e->affix == AF_ARMORED ? hp8 * 5 / 2 : hp8 * 13 / 10;
         if (e->affix == AF_FAST) { e->vx = e->vx * 8 / 5; e->vy = e->vy * 8 / 5; }
     }
-    e->hp = hp8 * hp_scale() >> 8;
+    e->hp = (s32)((s64)hp8 * hp_scale() >> 8);
     e->shield = sh * hp_scale();
     return e;
 }
+// Which boss comes next: Mothership and Hive Queen take turns; in endless every third boss is another Dreadnought.
+static int next_boss_kind(void) { return R.endless && R.endless_bosses % 3 == 2 ? K_DREAD : R.bossesSpawned % 2 ? K_HIVE : K_MOTHER; }
+static void spawn_final(void);
 static void spawn_boss(void) {
+    int kind = next_boss_kind();
+    if (R.endless) R.endless_bosses++;
+    if (kind == K_DREAD) { spawn_final(); return; }
     Enemy *e = &R.en[BOSS_SLOT];
     u8 g = e->gen; memset(e, 0, sizeof *e);
     R.bossesSpawned++;
-    R.boss_kind = R.bossesSpawned % 2 == 0 ? K_HIVE : K_MOTHER;
-    R.boss_maxhp = (s32)((260 * 256 * (10 + 9 * (R.bossesSpawned - 1)) / 10) * (s64)hp_scale() >> 8);
+    R.boss_kind = kind;
+    R.boss_maxhp = (s32)imin64((s64)(320 * 256 * (10 + 16 * (R.bossesSpawned - 1)) / 10) * hp_scale() >> 8, 1000000000);
+    if (R.endless) R.boss_maxhp = (s32)imin64((s64)R.boss_maxhp * 3 / 2, 1000000000);
     e->on = 1; e->type = E_BOSS; e->gen = (u8)(g + 1); e->s = 32;
     e->x = FP(W / 2 - 16); e->y = FP(-34); e->hp = R.boss_maxhp;
     R.boss_t = 0; R.boss_t0 = -1; R.bossHit = 0; hud_dirty = 1;
+    R.boss_blink = 0; R.boss_hx = W / 2 - 16; R.boss_hy = 18; R.boss_guards = 0;
     mus_pos[1] = 0;
 }
 static void spawn_final(void) {
     Enemy *e = &R.en[BOSS_SLOT];
     u8 g = e->gen; memset(e, 0, sizeof *e);
-    R.final_spawned = 1; R.boss_kind = K_DREAD; R.boss_ph = 1;
-    R.boss_maxhp = 3000 * R.diff * (R.threat >= 9 ? 3 : 2) / 2;
+    R.final_spawned = 1; R.boss_kind = K_DREAD; R.boss_ph = 1; R.boss_blink = 0; R.boss_guards = 0;
+    R.boss_maxhp = 4500 * R.diff * (R.threat >= 9 ? 3 : 2) / 2;
+    if (R.endless) R.boss_maxhp = (s32)imin64((s64)R.boss_maxhp * hp_scale() / R.diff, 1000000000);
     e->on = 1; e->type = E_BOSS; e->gen = (u8)(g + 1); e->s = 48;
     e->x = FP(W / 2 - 24); e->y = FP(-50); e->hp = R.boss_maxhp;
     R.boss_t = 0; R.boss_t0 = -1; R.bossHit = 0; hud_dirty = 1;
@@ -860,21 +897,34 @@ static void update_boss(Enemy *e) {
             for (int k = 0; k < n; k++) fire_eb(x, y, a0 + k * 256 / n, 282);
         }
         if (t % (rage ? 40 : 60) == 0) { static const s8 S3[3] = { -9, 0, 9 }; aimed_shot(x, y, 435, S3, 3); }
-    } else {   // Hive Queen: sways, sprays a rotating spiral, and births drones
-        e->x = FP(W / 2 - 16) + isin((mt * 116) >> 8) * 86;
-        e->y = FP(18) + isin((mt * 232) >> 8) * 8;
-        int x = ecx(e), y = ecy(e) + 6;
-        if (t % 210 < 120 && t % 6 == 0) {
+    } else {
+        // Hive Queen: hides behind a ring of guard drones (she takes 40% less damage while any live), and every few
+        // seconds blinks out (can't be hurt while faded) and reappears somewhere else. Sprays a spiral; births chasers in rage.
+        if (R.boss_blink > 0) {
+            if (--R.boss_blink == 20) { R.boss_hx = 18 + rnd(W - 68); R.boss_hy = 12 + rnd(28); }
+        } else if (mt % (rage ? 200 : 280) == 140) R.boss_blink = 40;
+        e->x = FP(clamp(R.boss_hx + (isin((mt * 109) >> 8) * 26 >> 8), 2, W - 34));
+        e->y = FP(R.boss_hy) + isin((mt * 232) >> 8) * 8;
+        int x = ecx(e), y = ecy(e) + 6, g = 0;
+        if (!R.boss_blink && t % 210 < 120 && t % 6 == 0) {
             int arms = rage ? 3 : 2, a = (t * 939) >> 8;
             for (int k = 0; k < arms; k++) fire_eb(x, y, a + k * 256 / arms, 269);
         }
-        if (t % (rage ? 150 : 200) == 0) for (int k = 0; k < 3; k++) boss_drone(x, y, k);
+        for (int i = 0; i < BOSS_SLOT; i++) if (R.en[i].on && R.en[i].guard) g++;
+        R.boss_guards = g;
+        if ((mt == 1 || t % (rage ? 300 : 420) == 0) && g < 4) for (int k = g; k < 4; k++) {
+            Enemy *d = new_enemy(E_DRONE, 16);
+            if (!d) break;
+            d->guard = 1; d->ga = (u8)(k * 64 + t); d->x = FP(x - 8); d->y = FP(y - 8);
+            d->hp = (8 + (s32)secs() / 15) * hp_scale();
+        }
+        if (rage && t % 180 == 0) for (int k = 0; k < 3; k += 2) boss_drone(x, y, k);
     }
 }
 
 // ---------------------------------------------------------------- level up, missions, relics
 static void add_xp(int n) {
-    R.xp += n * R.xpmul * 100 >> 8;
+    R.xp += n * R.xpmul * (R.sector == 6 ? 200 : 100) >> 8;
     while (R.xp >= R.need) {
         R.xp -= R.need; R.lv++; R.pending++;
         R.need = (5 + R.lv * 4 + R.lv * R.lv * 35 / 100) * 100;
@@ -939,15 +989,15 @@ static void kill_enemy(Enemy *e, int src) {
     add_ult(e->type == E_BOSS ? 250 : e->elite ? 80 : e->affix ? 20 : 5);
     if (has_relic(0) && ++R.vamp >= 40) { R.vamp = 0; if (R.hp < R.maxhp) { R.hp++; note("+1 HP", C_CYAN); } }
     int sm = streak_mul2();
-    if (e->type == E_BOSS && R.boss_kind == K_DREAD) {
+    if (e->type == E_BOSS && R.boss_kind == K_DREAD && !R.endless) {
         for (int i = 0; i < 14; i++) spawn_boom_t(ex + rnd(44) - 6, ey + rnd(44) - 6, 16 + rnd(30));
         for (int i = 0; i < 20; i++) spawn_gem(FP(ex + rnd(40)), FP(ey + rnd(40)), 1);
         for (int i = 0; i < 20; i++) spawn_pickup(R.bits, MAX_BITS, FP(ex + rnd(40)), FP(ey + rnd(40)));
         spawn_pickup(R.caches, MAX_CACHES, FP(ex + 16), FP(ey + 16));
-        R.score += (u32)(10000 * sm / 2); R.shake = 40; R.bossKills++;
+        R.score += pts(10000, sm); R.shake = 40; R.bossKills++;
         memset(R.eb, 0, sizeof R.eb);
         if (!R.bossHit) R.cleanBoss = 1;
-        R.won = 1; R.victoryT = 120;
+        R.won = 1; R.victoryT = 120; R.pending += R.invest; R.invest = 0;
         R.scrap += 150 * (4 + R.threat) / 4;
         sv.wins++;
         R.unlocked = R.threat >= sv.threat_max && R.threat < 10;
@@ -961,11 +1011,14 @@ static void kill_enemy(Enemy *e, int src) {
         for (int i = 0; i < 15; i++) spawn_pickup(R.bits, MAX_BITS, FP(ex + rnd(28)), FP(ey + rnd(28)));
         spawn_pickup(R.crates, MAX_CRATES, FP(ex + 8), FP(ey + 8));
         spawn_pickup(R.caches, MAX_CACHES, FP(ex + 8), FP(ey + 20));
-        R.score += (u32)(1000 * sm / 2); R.shake = 26; R.bossKills++;
+        R.score += pts(1000, sm); R.shake = 26; R.bossKills++;
         memset(R.eb, 0, sizeof R.eb);
         if (!R.bossHit) R.cleanBoss = 1;
         if (has_relic(8)) R.rerolls++;
-        R.next_boss = R.frames + R.boss_every;
+        if (R.invest) { R.pending += R.invest; R.invest = 0; note("INVESTMENT PAYS OFF", C_CYAN); }
+        R.boss_guards = 0; R.boss_blink = 0;
+        // Main run: bosses keep to their slots (2:00, 4:00) but come at least 45 s apart; endless: one every 1:30 after a kill.
+        R.next_boss = R.endless ? R.frames + R.boss_every : (u32)imax((int)R.frames + 45 * 60, (R.bossesSpawned + 1) * (int)R.boss_every);
         sfx_bossdie();
         return;
     }
@@ -989,12 +1042,12 @@ static void kill_enemy(Enemy *e, int src) {
     }
     if (e->affix == AF_VOLATILE) add_blast(cx, cy, 30, 0, SRC_RAM, 0, 1);
     if (has_relic(2) && rnd(100) < 25) add_blast(cx, cy, 24, F8(6), SRC_RELIC, 0, 0);
-    if (secs() >= 300 && !R.powerup.on && (rnd(1000) < 6 || (e->elite && rnd(100) < 30))) {
+    if (secs() >= 180 && !R.powerup.on && (rnd(1000) < 6 || (e->elite && rnd(100) < 30))) {
         Pickup *p = &R.powerup; p->on = 1; p->x = FP(cx - 4); p->y = FP(cy - 4); p->k = (u8)rnd(4); p->t = 0;
     }
-    u32 pts = e->elite ? 200 : POINTS[e->type];
-    if (e->affix) pts = pts * 3 / 2;
-    R.score += pts * (u32)sm / 2;
+    u32 pts_ = e->elite ? 200 : POINTS[e->type];
+    if (e->affix) pts_ = pts_ * 3 / 2;
+    R.score += pts(pts_, sm);
     sfx_boom();
 }
 // Damage is 8.8 fixed point; Firepower, ship, relics, Overdrive and mastery all multiply it.
@@ -1003,6 +1056,7 @@ IWRAM_CODE static void damage(Enemy *e, s32 d, int src) {
     s32 dealt = d * R.dmgnow >> 8;
     if (src < UP_N) dealt = dealt * R.mb[src] >> 8;
     if (e->frozenT > 0) { if (src == U_ZAP) dealt *= 2; else if (R.L[U_CRYO] >= 5) dealt = dealt * 5 >> 2; }
+    if (e->type == E_BOSS && R.boss_kind == K_HIVE && R.boss_guards) dealt = dealt * 154 >> 8;   // brood shield
     if (e->affix == AF_REFLECT && (src == U_BLASTER || src == U_REAR || src == U_WING) && rnd(100) < 15)
         aimed_shot(ecx(e), ecy(e), 410, SPREAD1, 1);
     R.dmgBy[src] += dealt;
@@ -1469,7 +1523,8 @@ static void hurt_player(void) {
     if (R.ultT > 0 && R.ship == 1) return;                                     // Bulwark: invulnerable
     if (has_relic(3) && rnd(100) < 10) { R.inv = 40; note("DODGE", C_CYAN); return; }
     if (has_relic(7)) add_blast((R.px >> 8) + 8, (R.py >> 8) + 8, 44, F8(20), SRC_RELIC, 0, 0);
-    R.hp--; R.inv = has_relic(3) ? 150 : 75; R.shake = 10; hud_dirty = 1; sfx_hurt();
+    R.hp -= end_frames() >= 8 * 3600 ? 2 : 1;   // deep in endless, hits cost 2 HP
+    R.inv = has_relic(3) ? 150 : 75; R.shake = 10; hud_dirty = 1; sfx_hurt();
     R.streak = 0;
     if (R.en[BOSS_SLOT].on) R.bossHit = 1;
     if (R.hp <= 0) end_run();
@@ -1480,7 +1535,7 @@ IWRAM_CODE static void update_enemies(int frozen) {
     int ox[6], oy[6], norb = orb_count();
     for (int i = 0; i < norb; i++) orb_pos(i, &ox[i], &oy[i]);
     s32 odmg = R.evo[2] ? F8(4) : R.L[U_ORBIT] >= 5 ? F8(3) : F8(2);
-    s32 ds = (150 + imin(300, (int)secs()) / 2) * (256 + 8 * R.threat) >> 8;
+    s32 ds = (150 + imin(300, (int)secs()) / 2) * enemy_spd() >> 8;
     for (int i = 0; i < MAX_EN; i++) if (R.en[i].on) {
         Enemy *e = &R.en[i];
         if (e->flash) e->flash--;
@@ -1523,7 +1578,12 @@ IWRAM_CODE static void update_enemies(int frozen) {
             else { e->t++; if (e->t % 80 == 40) aimed_shot(ecx(e), ecy(e) + 6, 358, SPREAD1, 1); }
             if (e->t > 420) e->t++;
             if ((e->y >> 8) > H + 4) { e->on = 0; continue; }
+        } else if (e->guard && R.en[BOSS_SLOT].on && R.boss_kind == K_HIVE) {   // Hive Queen's guard: circles her, blocks shots
+            Enemy *q = &R.en[BOSS_SLOT];
+            e->ga += R.frames % 3 ? 1 : 2;
+            e->x = FP(ecx(q) - 8) + icos(e->ga) * 26; e->y = FP(ecy(q) - 8) + isin(e->ga) * 22;
         } else {
+            e->guard = 0;   // its queen died: it hunts the player like any drone
             if (e->type == E_DRONE || e->type == E_SHIELD) {
                 s32 k = (e->elite ? 205 : e->type == E_SHIELD ? 218 : 256) * (e->affix == AF_FAST ? 410 : 256) >> 8;
                 s32 cap = ds * k >> 8;
@@ -1553,7 +1613,7 @@ IWRAM_CODE static void update_enemies(int frozen) {
     // Enemy bullets (Aegis orbs block them)
     for (int i = 0; i < MAX_EB; i++) if (R.eb[i].on) {
         EBullet *b = &R.eb[i];
-        if (!frozen) { b->x += b->vx * R.ebspd >> 8; b->y += b->vy * R.ebspd >> 8; }
+        if (!frozen) { b->x += b->vx * R.ebnow >> 8; b->y += b->vy * R.ebnow >> 8; }
         int bx = b->x >> 8, by = b->y >> 8;
         if (bx < -8 || bx > W + 8 || by < -8 || by > H + 8) { b->on = 0; continue; }
         if (R.evo[2]) {
@@ -1583,7 +1643,7 @@ static int update_pickups(void) {
     int pcx = (R.px >> 8) + 8, pcy = (R.py >> 8) + 8, vac = R.power[PW_VAC] > 0;
     int mr = (28 + R.L[U_MAGNET] * 14) * R.magmul >> 8;
     if (has_relic(4)) mr *= 2;
-    if (R.sector == 2) mr = mr * 45 / 100;
+    if (R.sector == 2) mr = mr * 45 / 100;   // Ion Storm
     for (int i = 0; i < MAX_GEMS; i++) if (R.gems[i].on) {
         Gem *g = &R.gems[i];
         if (pull(&g->x, &g->y, 8, pcx, pcy, mr, vac)) { g->on = 0; add_xp(g->big ? 4 : 1); R.score += 2; sfx_gem(); }
@@ -1591,7 +1651,7 @@ static int update_pickups(void) {
     }
     for (int i = 0; i < MAX_BITS; i++) if (R.bits[i].on) {
         Pickup *b = &R.bits[i];
-        if (pull(&b->x, &b->y, 8, pcx, pcy, mr, vac)) { b->on = 0; R.scrap += has_relic(6) ? 2 : 1; sfx_bit(); }
+        if (pull(&b->x, &b->y, 8, pcx, pcy, mr, vac)) { b->on = 0; R.scrap += (has_relic(6) ? 2 : 1) * (R.sector == 5 ? 2 : 1); sfx_bit(); }
         else if (b->y > FP(H + 10)) b->on = 0;
     }
     int got = 0;
@@ -1625,6 +1685,23 @@ static int update_pickups(void) {
 }
 
 // ---------------------------------------------------------------- level-up screen
+static int risk_ok(int k) { return !(R.risks >> k & 1) && (k != 0 || (R.maxhp > 1 && !has_relic(1))) && (k != 6 || R.hp > 1); }
+static int risk_pool(int *rp) { int n = 0; for (int k = 0; k < RISK_N; k++) if (risk_ok(k)) rp[n++] = k; return n; }
+static void take_risk(int k) {
+    R.risks |= (u8)(1 << k); R.shake = imax(R.shake, 6);
+    switch (k) {
+    case 0: R.maxhp--; R.hp = imin(R.hp, R.maxhp); R.dmgmul = R.dmgmul * 5 / 4; break;
+    case 1: R.riskhp = R.riskhp * 5 / 4; R.scoremul = R.scoremul * 3 / 2; break;
+    case 2: R.riskrate = R.riskrate * 7 / 5; R.xpmul = R.xpmul * 7 / 5; break;
+    case 3: R.norepair = 1; R.scoremul *= 2; break;
+    case 4: R.invest += 2; break;
+    case 5: R.ebspd = R.ebspd * 5 / 4; R.scoremul = R.scoremul * 3 / 2; break;
+    case 6: R.hp--; R.scrapmul = R.scrapmul * 3 / 2; break;
+    case 7: R.riskcd = R.riskcd * 4 / 5; R.riskspd = R.riskspd * 23 / 20; break;
+    }
+}
+// Repair kits heal 2 HP (1 at threat 8+ or in endless), so they can't keep a maxed-out ship alive forever.
+static int repair_amt(void) { return R.threat >= 8 || R.endless ? 1 : 2; }
 static void roll_choices(void) {
     int pool[UP_N], n = 0, full = weapons_held() >= MAX_WEAPONS;
     for (int i = 0; i < 12; i++) { int id = WEAPONS[i]; if ((R.L[id] ? R.L[id] < up_max(id) : !full) && !R.banned[id]) pool[n++] = id; }
@@ -1635,9 +1712,15 @@ static void roll_choices(void) {
             if (!R.evo[k] && R.L[EVOS[k].base] >= up_max(EVOS[k].base) && R.L[EVOS[k].pass] >= 3) { choice[nchoice++] = EVO + k; break; }
     }
     while (nchoice < 3 && n > 0) { int k = rnd(n); choice[nchoice++] = pool[k]; pool[k] = pool[--n]; }
-    if (nchoice < 3) choice[nchoice++] = REPAIR;
+    // From 1:00 a level-up sometimes swaps one card for a risk card; once upgrades run out, risks fill the gaps.
+    int rp[RISK_N], rn = risk_pool(rp);
+    if (lu_mode == 0 && nchoice == 3 && secs() >= 60 && rn && rnd(100) < 20) { int k = rnd(rn); choice[2] = RISK + rp[k]; rp[k] = rp[--rn]; }
+    while (nchoice < 3 && rn) { int k = rnd(rn); choice[nchoice++] = RISK + rp[k]; rp[k] = rp[--rn]; }
+    if (nchoice < 3 && !R.norepair) choice[nchoice++] = REPAIR;
+    if (!nchoice) choice[nchoice++] = RELIC_SKIP;
 }
 static int upgrades_left(void) {
+    int rp[RISK_N]; if (risk_pool(rp)) return 1;
     int full = weapons_held() >= MAX_WEAPONS;
     for (int i = 0; i < 12; i++) { int id = WEAPONS[i]; if ((R.L[id] ? R.L[id] < up_max(id) : !full) && !R.banned[id]) return 1; }
     for (int i = 0; i < 6; i++) { int id = PASSIVES[i]; if (R.L[id] < up_max(id) && !R.banned[id]) return 1; }
@@ -1702,16 +1785,17 @@ static void banish_choice(int i) {
     }
     int has_rep = 0; for (int j = 0; j < nchoice; j++) if (choice[j] == REPAIR) has_rep = 1;
     if (n) choice[i] = pool[rnd(n)];
-    else if (!has_rep) choice[i] = REPAIR;
+    else if (!has_rep && !R.norepair) choice[i] = REPAIR;
     else { for (int j = i; j < nchoice - 1; j++) choice[j] = choice[j + 1]; nchoice--; if (cursor >= nchoice) cursor = nchoice - 1; }
     draw_choices();
 }
 static void apply_choice(int id) {
-    if (id == REPAIR) { R.hp = R.threat >= 8 ? imin(R.maxhp, R.hp + (R.maxhp + 1) / 2) : R.maxhp; R.score += 500; }
+    if (id == REPAIR) { R.hp = imin(R.maxhp, R.hp + repair_amt()); R.score += 500; }
     else if (id == RELIC_SKIP) R.score += 300;
+    else if (id >= RISK) take_risk(id - RISK);
     else if (id >= RELIC) add_relic(id - RELIC);
     else if (id >= EVO) { int k = id - EVO; R.evo[k] = 1; R.score += 1000; R.shake = 10; sv.evos |= 1u << k; }
-    else { R.L[id]++; if (id == U_HULL) { if (!has_relic(1)) R.maxhp++; R.hp = R.maxhp; } }
+    else { R.L[id]++; if (id == U_HULL) { if (!has_relic(1)) R.maxhp++; R.hp = imin(R.maxhp, R.hp + 1); } }
     if (lu_mode == 0) R.pending--;
     sfx_select();
     check_missions();
@@ -1741,6 +1825,8 @@ static void new_run(int ship) {
     R.rerolls = sv.rank[M_REROLL]; R.banish = sv.rank[M_BANISH];
     for (int i = 0; i < UP_N; i++) { R.starsAt[i] = (u8)stars_of(i); R.mb[i] = (s16)(256 + 13 * R.starsAt[i]); }
     R.cdmod = 256; R.dmgnow = R.dmgmul; R.cdVort = 90; R.spawn = 60;
+    R.scoremul = R.riskhp = R.riskrate = R.riskspd = R.riskcd = 256; R.ebnow = R.ebspd;
+    R.nextEv = (u32)(50 + rnd(20)) * 60;
     hud_dirty = 1;
     clear_rows(0, 19);
     run_track = (run_track + 1) % 3; mus_pos[2 + run_track] = 0;
@@ -1805,15 +1891,21 @@ static void update_play(void) {
     int overdrive = R.ultT > 0 && R.ship == 0;
     R.cdmod = (has_relic(5) ? 218 : 256) * (R.power[PW_OVER] ? 128 : 256) >> 8;
     if (overdrive) R.cdmod >>= 1;
+    if (R.sector == 4) R.cdmod = R.cdmod * 179 >> 8;   // Solar Wind
+    R.cdmod = R.cdmod * R.riskcd >> 8;
+    R.ebnow = R.endless ? R.ebspd * imin(410, 256 + (int)(13 * end_frames() / 3600)) >> 8 : R.ebspd;
     R.dmgnow = R.dmgmul * (has_relic(1) ? 2 : 1) * (overdrive ? 3 : 2) / 2;
     for (int k = 0; k < 3; k++) if (R.power[k] > 0 && --R.power[k] == 0) hud_dirty = 1;
     int frozen = R.power[PW_WARP] && (R.frames & 1);   // Time Warp: enemies move every other frame
     if (R.ultBanner) R.ultBanner--;
     if (R.note_t) R.note_t--;
     if (R.victoryT && --R.victoryT == 0) { open_victory(); return; }
-    // Sectors change every three minutes.
-    int sec = (int)(R.frames / SECTOR_LEN) % 4;
-    if (sec != R.sector) { R.sector = sec; R.secBanner = 220; sfx_warn(); }
+    // Random events: short, good or bad, never the same one twice in a row.
+    if (R.sector) { if (--R.evT <= 0) { R.sector = 0; R.nextEv = R.frames + (u32)(35 + rnd(21)) * 60; hud_dirty = 1; } }
+    else if (R.frames >= R.nextEv) {
+        int k; do k = 1 + rnd(EV_N - 1); while (k == R.lastEv);
+        R.sector = R.lastEv = k; R.evT = EVENT_LEN; R.secBanner = 220; sfx_warn();
+    }
     if (R.secBanner) R.secBanner--;
     if (R.sector == 3 && R.frames % 200 == 0) for (int k = 0; k < 3; k++) {
         Enemy *e = spawn_enemy(rnd(4) ? E_ROCK : E_IRON);
@@ -1849,9 +1941,9 @@ static void update_play(void) {
             sfx_zap();
         }
     }
-    // Boss every two minutes, announced by a warning; Mothership and Hive Queen take turns.
+    // Bosses at 2:00 and 4:00, announced by a warning; Mothership and Hive Queen take turns.
     int boss = R.en[BOSS_SLOT].on;
-    if (!R.endless && !R.final_spawned) {   // the Dreadnought at 10:00; no regular boss in the 40 s before it
+    if (!R.endless && !R.final_spawned) {   // the Dreadnought at 6:00; no regular boss in the 40 s before it
         if (R.frames >= FINAL_AT && !boss && !R.warn) { R.warn = 180; R.warn_final = 1; R.next_boss = 0xFFFFFFFF; sfx_warn(); mus_pos[1] = 0; }
         else if (R.next_boss != 0xFFFFFFFF && R.next_boss > FINAL_AT - 40 * 60) R.next_boss = 0xFFFFFFFF;
     }
@@ -1859,7 +1951,7 @@ static void update_play(void) {
     if (R.warn && --R.warn == 0) { if (R.warn_final) { R.warn_final = 0; spawn_final(); } else spawn_boss(); }
     if (R.warn && R.warn % 50 == 0) sfx_warn();
     if (--R.spawn <= 0) {
-        s32 rate = 256 + 13 * R.threat + (R.endless && R.frames > FINAL_AT ? (s32)(26 * (R.frames - FINAL_AT) / 3600) : 0);
+        s32 rate = (256 + 13 * R.threat + (s32)(38 * end_frames() / 3600)) * R.riskrate >> 8;
         int base = clamp(40 - (int)t / 6, 6, 40) + rnd(8);
         if (boss || R.warn) base = base * 22 / 10;
         R.spawn = imax(3, base * 256 / rate);
@@ -1908,8 +2000,8 @@ static void update_play(void) {
     else if (R.pending > 0) {
         if (upgrades_left()) open_levelup(0);
         else {   // everything is maxed: take a small bonus without stopping the action
-            R.hp = imin(R.maxhp, R.hp + R.pending); R.score += 250 * (u32)R.pending; R.pending = 0;
-            note("MAX LEVEL +1 HP", C_CYAN); sfx_gem(); hud_dirty = 1;
+            R.score += (u32)((u64)250 * (u32)R.pending * (u32)R.scoremul >> 8); R.pending = 0;
+            note("MAX LEVEL +250", C_CYAN); sfx_gem(); hud_dirty = 1;
         }
     }
     else if (pressed(KEY_START)) open_pause();
@@ -1933,6 +2025,7 @@ static void icon_for(int id, int *tile, int *size, int *pal) {
     *size = 0; *pal = PB_MAIN;
     if (id == REPAIR || id == U_HULL || id == U_THRUST) { *tile = S_SKIN + ship_skin(R.ship) * 4; *size = 1; *pal = PB_SKIN; return; }
     if (id == RELIC_SKIP) { *tile = S_SCRAP; return; }
+    if (id >= RISK) { *tile = S_MINE_RED; return; }
     if (id >= RELIC) { *tile = S_RELIC + id - RELIC; *pal = PB_RELIC; return; }
     int k = -1;
     if (id >= EVO) { int e = id - EVO; if (e < 8) { *tile = E8[e]; return; } k = e - 8; }
@@ -1955,7 +2048,9 @@ IWRAM_CODE static void draw_world(void) {
     if (bo->on) {
         int pal = bo->flash && (tick & 2) ? PB_WHITE : R.boss_kind == K_HIVE ? PB_HIVE : R.boss_kind == K_DREAD ? PB_DREAD : PB_MAIN;
         if (R.boss_kind == K_DREAD) obj_add_aff(ecx(bo), ecy(bo), S_DREAD, 2, pal, 192, 384, 1);
-        else obj_add(bo->x >> 8, bo->y >> 8, R.boss_kind == K_HIVE ? S_HIVE : S_BOSS, 2, pal, 0);
+        else if (!R.boss_blink || (tick & (R.boss_blink > 8 && R.boss_blink < 32 ? 3 : 1)) == 0)   // Hive Queen blinking: flickers out and back
+            obj_add(bo->x >> 8, bo->y >> 8, R.boss_kind == K_HIVE ? S_HIVE : S_BOSS, 2, pal, 0);
+        if (R.boss_kind == K_HIVE && R.boss_guards && (tick & 8)) obj_add(ecx(bo) - 16, ecy(bo) - 16, S_RING + 4 * 16, 2, PB_FX, 0);
     }
     for (int i = 0; i < MAX_EB; i++) if (R.eb[i].on) obj_add((R.eb[i].x >> 8) - 4, (R.eb[i].y >> 8) - 4, S_EBULLET, 0, 0, 0);
     for (int i = 0; i < BOSS_SLOT; i++) if (R.en[i].on) {
@@ -1965,7 +2060,7 @@ IWRAM_CODE static void draw_world(void) {
         case E_IRON: tile = S_ROCK; pal = PB_IRON; flip = e->flip; break;
         case E_SPLIT: tile = S_ROCK; pal = PB_SPLIT; flip = e->flip; break;
         case E_SHARD: tile = S_SHARD; pal = PB_SPLIT; flip = e->flip; break;
-        case E_DRONE: tile = S_DRONE; pal = e->elite ? PB_ELITE : PB_MAIN; break;
+        case E_DRONE: tile = S_DRONE; pal = e->elite ? PB_ELITE : e->guard ? PB_SHIELD : PB_MAIN; break;
         case E_SHIELD: tile = S_DRONE; pal = PB_SHIELD; break;
         case E_DART: tile = S_DART; break;
         case E_TURRET: tile = S_TURRET; break;
@@ -2108,12 +2203,16 @@ static void draw_overlays(void) {
     if (R.ultBanner) { b[0] = 0; str_cat(b, ULTS[R.ship].name); str_cat(b, "!"); put_bigc(6, b, C_YELLOW); }
     if (R.warn && ((tick >> 3) & 1)) {
         put_bigc(7, "WARNING", C_RED);
-        b[0] = 0; str_cat(b, R.warn_final ? "DREADNOUGHT" : R.bossesSpawned % 2 ? "HIVE QUEEN" : "MOTHERSHIP"); str_cat(b, " APPROACHING");
+        b[0] = 0; str_cat(b, R.warn_final ? "DREADNOUGHT" : dex_ename[next_boss_kind()]); str_cat(b, " APPROACHING");
         put_center(10, b);
     }
-    if (R.secBanner && R.frames > 120 && !R.warn) {
-        b[0] = 0; str_cat(b, "SECTOR: "); str_cat(b, SECTOR_NAME[R.sector]);
-        put_center_ex(12, b, C_CYAN); put_center_ex(13, SECTOR_DESC[R.sector], C_GREY);
+    if (R.secBanner && R.frames > 120 && !R.warn && R.sector) {
+        b[0] = 0; str_cat(b, "EVENT: "); str_cat(b, SECTOR_NAME[R.sector]);
+        put_center_ex(12, b, EV_BAD(R.sector) ? C_ORANGE : C_LIME); put_center_ex(13, SECTOR_DESC[R.sector], C_GREY);
+    }
+    if (R.sector) {
+        b[0] = 0; str_cat(b, SECTOR_NAME[R.sector]); str_cat(b, " "); cat_dec(b, (u32)(R.evT + 59) / 60);
+        put_center_ex(16, b, EV_BAD(R.sector) ? C_ORANGE : C_LIME);
     }
     if (R.note_t && (R.note_t > 10 || (tick & 2))) put_center_ex(15, R.note, R.note_bank);
     b[0] = 0;
@@ -2137,11 +2236,12 @@ static void draw_choices(void) {
         put_ptext(1, y, on ? ">" : " ", lu_ban ? C_PINK : C_YELLOW);
         const char *name, *d, *tag = "";
         int tb = C_GREY;
-        if (isrel || skip) {
+        if (id >= RISK) { name = RISK_NAME[id - RISK]; d = RISK_DESC[id - RISK]; tag = "RISK"; tb = C_RED; }
+        else if (isrel || skip) {
             name = skip ? "LEAVE IT" : RELIC_NAME[id - RELIC]; d = skip ? "+300 POINTS" : RELIC_DESC[id - RELIC];
             if (isrel) { tag = "RELIC"; tb = C_PURPLE; }
         } else if (isevo) { name = EVOS[id - EVO].name; d = EVOS[id - EVO].desc; tag = "EVOLVE"; tb = C_GOLD; }
-        else if (id == REPAIR) { name = "REPAIR KIT"; d = R.threat >= 8 ? "HEAL HALF +500 PTS" : "FULL HP +500 PTS"; }
+        else if (id == REPAIR) { name = "REPAIR KIT"; d = repair_amt() == 1 ? "REPAIR 1 HP +500 PTS" : "REPAIR 2 HP +500 PTS"; }
         else {
             name = up_name[id]; d = up_line(id, R.L[id]);
             if (is_weapon(id) && !R.L[id]) { tag = "NEW"; tb = C_CYAN; }
@@ -2154,7 +2254,7 @@ static void draw_choices(void) {
             put_ptext(5 + str_len(name), y, st, C_GOLD);
         }
         put_pright(27, y, tag, dim ? C_DIM : tb);
-        put_ptext(4, y + 1, d, dim ? C_DIM : C_GREY);
+        put_ptext(4, y + 1, d, dim ? C_DIM : id >= RISK ? C_PINK : C_GREY);
     }
     if (lu_mode == 2) {
         b[0] = 0; str_cat(b, "RELICS "); cat_dec(b, (u32)R.nrel); str_cat(b, "/10"); put_ptext(2, 15, b, C_DIM);
@@ -2469,6 +2569,7 @@ static void draw_missions(void) {
 static int dex_tab, dex_sel, dex_top;
 static int dex_count(int tab) { return tab == 0 ? 30 : tab == 1 ? 10 : 11; }
 static int dex_found(int tab, int i) {
+    if (sv.unlock_all) return 1;
     if (tab == 0) return i < 18 ? (int)(sv.dex_u >> (i < 12 ? WEAPONS[i] : PASSIVES[i - 12]) & 1) : (int)(sv.evos >> (i - 18) & 1);
     if (tab == 1) return (int)(sv.dex_r >> i & 1);
     return sv.ek[i] > 0;
@@ -2556,21 +2657,49 @@ static void draw_records(void) {
 }
 
 // Settings
-static int set_sel, set_from;
+// Rows: three toggles, RESET PROGRESS (title only, behind a confirmation), BACK.
+// Easter egg: press SELECT 7 times in a row on this screen (from the title) to unlock everything.
+static int set_sel, set_from, reset_ask, reset_sel, egg_n; static u32 egg_at;
 static void draw_settings(void) {
     full_panel();
     put_ptext(1, 0, "SETTINGS", C_YELLOW);
+    if (reset_ask) {
+        fill_panel(2, 5, 27, 14);
+        put_pcenter(6, "ERASE ALL PROGRESS?", C_RED);
+        put_pcenter(8, "SCRAP, UPGRADES, SHIPS,", C_GREY);
+        put_pcenter(9, "SKINS, MISSIONS, RECORDS", C_GREY);
+        put_pcenter(10, "AND STATS. NO UNDO.", C_GREY);
+        put_ptext(6, 12, reset_sel == 0 ? ">CANCEL" : " CANCEL", reset_sel == 0 ? C_YELLOW : C_WHITE);
+        put_ptext(18, 12, reset_sel == 1 ? ">ERASE" : " ERASE", reset_sel == 1 ? C_YELLOW : C_RED);
+        hint("A PICKS  B CANCELS");
+        return;
+    }
     static const char *const L[3] = { "SOUND EFFECTS", "MUSIC", "SCREEN SHAKE" };
     u8 *v[3] = { &sv.sfx_on, &sv.music_on, &sv.shake_on };
     for (int i = 0; i < 3; i++) {
         menu_row(2, 3 + i * 2, L[i], set_sel == i, C_WHITE);
         put_pright(27, 3 + i * 2, *v[i] ? "ON" : "OFF", *v[i] ? C_CYAN : C_DIM);
     }
-    menu_row(2, 10, "BACK", set_sel == 3, C_WHITE);
-    put_pcenter(13, "MUSIC IS QUIETER DURING RUNS", C_DIM);
+    menu_row(2, 9, "RESET PROGRESS", set_sel == 3, C_PINK);
+    put_pright(27, 9, set_from == ST_TITLE ? "ERASE" : "TITLE ONLY", set_from == ST_TITLE ? C_RED : C_DIM);
+    menu_row(2, 11, "BACK", set_sel == 4, C_WHITE);
+    put_pcenter(14, "MUSIC IS QUIETER DURING RUNS", C_DIM);
+    if (toast_t) put_pcenter(16, toast, toast_bank);
     hint("A OR LEFT/RIGHT CHANGES");
 }
-static void open_settings(int from) { set_from = from; set_sel = 0; state = ST_SETTINGS; draw_settings(); }
+static void open_settings(int from) { set_from = from; set_sel = 0; reset_ask = 0; egg_n = 0; state = ST_SETTINGS; draw_settings(); }
+static void reset_progress(void) {   // wipe everything but the sound and shake settings
+    u8 sfx = sv.sfx_on, mus = sv.music_on, shk = sv.shake_on;
+    memset(&sv, 0, sizeof sv);
+    default_settings(); sv.sfx_on = sfx; sv.music_on = mus; sv.shake_on = shk;
+    write_save(); save_live(0);
+    say("PROGRESS ERASED", 0, C_PINK); sfx_denied();
+}
+static void unlock_everything(void) {
+    sv.unlock_all = 1; sv.threat_max = 10; sv.missions |= (1u << MISSION_N) - 1;
+    for (int i = 0; i < META_N; i++) sv.rank[i] = meta_max[i];
+    write_save(); say("EVERYTHING UNLOCKED", 0, C_YELLOW); sfx_mission();
+}
 
 // ---------------------------------------------------------------- menu sprites
 static void draw_menu_sprites(void) {
@@ -2671,10 +2800,25 @@ static void step_codex(void) {
     if (pressed(KEY_B) || pressed(KEY_START) || pressed(KEY_A)) { sfx_select(); open_title(); }
 }
 static void step_settings(void) {
+    if (toast_t && --toast_t == 0) draw_settings();
+    if (reset_ask) {
+        if (pressed(KEY_LEFT) || pressed(KEY_RIGHT)) { reset_sel ^= 1; sfx_select(); draw_settings(); }
+        if (pressed(KEY_B) || pressed(KEY_START) || (pressed(KEY_A) && reset_sel == 0)) { reset_ask = 0; sfx_select(); draw_settings(); }
+        else if (pressed(KEY_A)) { reset_ask = 0; reset_progress(); draw_settings(); }
+        return;
+    }
+    if (pressed(KEY_SELECT) && set_from == ST_TITLE) {
+        egg_n = tick - egg_at < 60 ? egg_n + 1 : 1; egg_at = tick;
+        if (egg_n == 7) { egg_n = 0; unlock_everything(); draw_settings(); }
+    }
     int s0 = set_sel;
-    set_sel = nav(set_sel, 4);
+    set_sel = nav(set_sel, 5);
     if (s0 != set_sel) draw_settings();
-    int back = pressed(KEY_B) || pressed(KEY_START) || (pressed(KEY_A) && set_sel == 3);
+    if (set_sel == 3 && pressed(KEY_A)) {
+        if (set_from == ST_TITLE) { reset_ask = 1; reset_sel = 0; sfx_select(); draw_settings(); } else sfx_denied();
+        return;
+    }
+    int back = pressed(KEY_B) || pressed(KEY_START) || (pressed(KEY_A) && set_sel == 4);
     if (!back && set_sel < 3 && (pressed(KEY_A) || pressed(KEY_LEFT) || pressed(KEY_RIGHT))) {
         u8 *v[3] = { &sv.sfx_on, &sv.music_on, &sv.shake_on };
         *v[set_sel] ^= 1; write_save(); sfx_select(); draw_settings();
@@ -2717,7 +2861,7 @@ static void step_victory(void) {
     if (pressed(KEY_A) || pressed(KEY_START)) {
         sfx_select();
         if (victory_sel == 0) {   // keep going: endless mode, tougher every minute, a boss every 1:30
-            R.endless = 1; R.boss_every = 90 * 60; R.next_boss = R.frames + 45 * 60; state = ST_PLAY;
+            R.endless = 1; R.end_at = R.frames; R.boss_every = 90 * 60; R.next_boss = R.frames + 45 * 60; state = ST_PLAY;
             clear_rows(0, 19); hud_dirty = 1; note("ENDLESS MODE", C_ORANGE);
         } else end_run();
     }
@@ -2839,4 +2983,5 @@ __attribute__((used)) const u32 dbg_off[] = {
     OFF(score), OFF(lv), OFF(pending), OFF(ult), OFF(sector), OFF(threat), OFF(kills), OFF(nrel), OFF(warn), OFF(bossKills),
     OFF(won), OFF(eb), OFF(gems), OFF(inv), OFF(next_boss), OFF(boss_kind), OFF(endless), OFF(power), OFF(powerup), OFF(relics),
     OFF(has), OFF(scrap), OFF(ultT), OFF(banish), OFF(rerolls), OFF(streak), OFF(dmgBy), OFF(ship), OFF(boss_ph), OFF(victoryT),
-    sizeof(Pickup), OFF(wk), OFF(nbanner) };
+    sizeof(Pickup), OFF(wk), OFF(nbanner), OFF(evT), OFF(risks), OFF(boss_guards), OFF(boss_blink), OFF(bossesSpawned), OFF(scoremul),
+    OFF(end_at) };

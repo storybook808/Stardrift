@@ -34,7 +34,7 @@ static void w32(const char *n, uint32_t v) { wr32(A(n), v); }
 enum { O_PX, O_PY, O_HP, O_MAXHP, O_L, O_EVO, O_FRAMES, O_EN, O_ENSZ, O_CRATES, O_CACHES, O_SCORE, O_LV, O_PENDING, O_ULT,
        O_SECTOR, O_THREAT, O_KILLS, O_NREL, O_WARN, O_BOSSKILLS, O_WON, O_EB, O_GEMS, O_INV, O_NEXTBOSS, O_BOSSKIND, O_ENDLESS,
        O_POWER, O_POWERUP, O_RELICS, O_HAS, O_SCRAP, O_ULTT, O_BANISH, O_REROLLS, O_STREAK, O_DMGBY, O_SHIP, O_BOSSPH, O_VICT,
-       O_PKSZ, O_WK, O_NBANNER };
+       O_PKSZ, O_WK, O_NBANNER, O_EVT, O_RISKS, O_GUARDS, O_BLINK, O_BSPAWNED, O_SCOREMUL, O_ENDAT };
 static uint32_t off(int k) { return rd32(A("dbg_off") + k * 4); }
 static uint32_t RA(int k) { return A("R") + off(k); }
 static int32_t R32(int k) { return (int32_t)rd32(RA(k)); }
@@ -143,6 +143,46 @@ int main(int argc, char **argv) {
         }
         return 0;
     }
+    if (!strcmp(mode, "new")) {   // risk cards, settings reset and the unlock-everything easter egg
+        run(0, 10); tap(KA); run(0, 3); tap(KA); run(0, 3);
+        for (int i = 0; i < 100 && r32("state") != ST_PLAY; i++) tap(KA);
+        play(60 * 5);
+        for (int i = 0; i < 500 && r32("state") != ST_PLAY; i++) play_frame();
+        int ws[4] = { 0, 1, 2, 3 }; for (int i = 0; i < 18; i++) setL(i, 0);
+        for (int i = 0; i < 4; i++) setL(ws[i], 5);
+        setL(4, 4); setL(5, 5); setL(6, 5); setL(7, 5); setL(16, 5); setL(17, 5);
+        W32(O_FRAMES, 120 * 60); W32(O_PENDING, 1); play(3); run(0, 22);
+        CHECK(r32("state") == ST_LEVELUP, "maxed ship: level-up offers risk cards");
+        shot("40_risk_cards");
+        tap(KA); run(0, 3);
+        CHECK(rd8(RA(O_RISKS)) != 0, "risk card taken (mask %02x, score mul %d)", rd8(RA(O_RISKS)), R32(O_SCOREMUL));
+        // take every risk card, then a maxed level-up gives points only (no heal)
+        for (int k = 0; k < 12; k++) {
+            for (int i = 0; i < 200 && r32("state") != ST_PLAY; i++) { tap(KA); run(0, 3); }
+            W32(O_MAXHP, 9); W32(O_HP, 9); W32(O_PENDING, 1); play(3); run(0, 22);
+        }
+        for (int i = 0; i < 200 && r32("state") != ST_PLAY; i++) { tap(KA); run(0, 3); }
+        printf("  risks %02x\n", rd8(RA(O_RISKS)));
+        W32(O_MAXHP, 9); W32(O_HP, 5); W32(O_PENDING, 1); run(0, 3);
+        CHECK(r32("state") == ST_PLAY && R32(O_HP) <= 5, "maxed level-up with no risks left does not heal (hp %d, state %u)", R32(O_HP), r32("state"));
+        // quit to the title
+        run(KSTART, 2); run(0, 4); tap(KR); tap(KR); tap(KA); run(0, 3); tap(KR); tap(KA); run(0, 60);
+        for (int i = 0; i < 10 && r32("state") != ST_TITLE; i++) { tap(KSTART); run(0, 10); }
+        CHECK(r32("state") == ST_TITLE, "back at the title (%u)", r32("state"));
+        for (int i = 0; i < 6; i++) tap(KD);
+        tap(KA); run(0, 3);
+        CHECK(r32("state") == ST_SETTINGS, "settings open (%u)", r32("state"));
+        for (int i = 0; i < 7; i++) tap(KSEL);
+        run(0, 2); shot("41_unlocked");
+        CHECK(rd8(A("sv") + 297) == 1 && rd8(A("sv") + 32) == 10, "easter egg unlocks everything (flag %u, threat max %u)", rd8(A("sv") + 297), rd8(A("sv") + 32));
+        tap(KD); tap(KD); tap(KD); tap(KA); run(0, 3); shot("42_reset_confirm");
+        tap(KA); run(0, 3);
+        CHECK(rd8(A("sv") + 297) == 1, "CANCEL keeps progress");
+        tap(KA); run(0, 3); tap(KR); tap(KA); run(0, 3); shot("43_reset_done");
+        CHECK(rd8(A("sv") + 297) == 0 && SV(SV_SCRAP) == 0 && SV(SV_MISSIONS) == 0, "ERASE wipes progress (flag %u, scrap %u)", rd8(A("sv") + 297), SV(SV_SCRAP));
+        printf("%s: %d failures\n", fails ? "FAILED" : "OK", fails);
+        return fails != 0;
+    }
     if (!strcmp(mode, "extra")) {
         run(0, 10);
         w32("sv", 0); // force fresh save next boot? (not needed)
@@ -248,7 +288,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 12; i++) setEvo(i, 0);
         for (int i = 0; i < 4; i++) { setL(weapons[g * 4 + i], 5); setEvo(g * 4 + i, 1); }
         setL(4, 4); setL(5, 5); setL(6, 5); setL(7, 5); setL(16, 5); setL(17, 5);
-        W32(O_FRAMES, (5 * 60 + 30) * 60);
+        W32(O_FRAMES, (2 * 60 + 10) * 60);
         slow_frames = 0;
         play(60 * 25);
         char nm[64]; snprintf(nm, sizeof nm, "14_weapons_group%d", g); shot(nm);
@@ -257,10 +297,14 @@ int main(int argc, char **argv) {
     // the same with evolutions off (base weapons at L5)
     for (int i = 0; i < 12; i++) setEvo(i, 0);
     play(60 * 10); shot("15_base_weapons");
-    // ---- 5. sectors: nebula and ion storm
-    W32(O_FRAMES, 180 * 60 - 10); play(200); shot("16_nebula");
-    W32(O_FRAMES, 360 * 60 - 10); play(200); shot("17_ion");
-    W32(O_FRAMES, 540 * 60 - 10); play(400); shot("18_asteroids");
+    // ---- 5. random events: nebula, ion storm, meteor shower, then a good one; each ends on its own
+    W32(O_FRAMES, 150 * 60);
+    W32(O_SECTOR, 1); W32(O_EVT, 600); play(200); shot("16_nebula");
+    W32(O_SECTOR, 2); W32(O_EVT, 600); play(200); shot("17_ion");
+    W32(O_SECTOR, 3); W32(O_EVT, 600); play(400); shot("18_meteors");
+    W32(O_SECTOR, 6); W32(O_EVT, 100); play(60); shot("18b_starfall");
+    for (int i = 0; i < 600 && R32(O_SECTOR); i++) play_frame();
+    CHECK(R32(O_SECTOR) == 0, "event ends after its timer (sector %d)", R32(O_SECTOR));
     // ---- 6. bosses
     W32(O_NEXTBOSS, R32(O_FRAMES) + 5); play(60); shot("19_warning"); play(400);
     shot("20_boss");
@@ -268,14 +312,25 @@ int main(int argc, char **argv) {
     { uint32_t bo = RA(O_EN) + 39 * off(O_ENSZ); wr32(bo + 40, 256); }   // hp of the boss slot
     play(120);
     CHECK(R32(O_BOSSKILLS) >= 1, "boss killed (%d)", R32(O_BOSSKILLS));
+    // the Hive Queen: guard drones circle her and she blinks
+    for (int i = 0; i < 2000 && r32("state") != ST_PLAY; i++) play_frame();
+    W32(O_BSPAWNED, 1); W32(O_NEXTBOSS, R32(O_FRAMES) + 5); play(400);
+    CHECK(R32(O_BOSSKIND) == 9, "Hive Queen spawned (kind %d)", R32(O_BOSSKIND));
+    printf("  hive: kind %d frames %d\n", R32(O_BOSSKIND), R32(O_FRAMES));
+    { int g = 0, bl = 0; for (int i = 0; i < 700; i++) { play(1); if (R32(O_GUARDS) > g) g = R32(O_GUARDS); if (R32(O_BLINK) > 0) bl = 1; if (i == 120) shot("20a_hive_guards"); }
+      CHECK(g >= 1, "Hive Queen has guard drones (max %d)", g); CHECK(bl, "Hive Queen blinks"); }
+    shot("20b_hive");
+    { uint32_t bo = RA(O_EN) + 39 * off(O_ENSZ); wr32(bo + 40, 256); W32(O_BLINK, 0); }
+    play(200);
+    CHECK(R32(O_BOSSKILLS) >= 2, "Hive Queen killed (%d)", R32(O_BOSSKILLS));
     // ---- 7. pause screen
     for (int i = 0; i < 2000 && r32("state") != ST_PLAY; i++) play_frame();
     run(KSTART, 2); run(0, 4); shot("21_pause");
     CHECK(r32("state") == ST_PAUSE, "START pauses");
     run(KSTART, 2); run(0, 2);
-    // ---- 8. the Dreadnought at 10:00, victory, endless
+    // ---- 8. the Dreadnought at 6:00, victory, endless
     for (int i = 0; i < 2000 && r32("state") != ST_PLAY; i++) play_frame();
-    W32(O_FRAMES, 600 * 60 - 30); W32(O_NEXTBOSS, 0xFFFFFFFF); slow_frames = 0;
+    W32(O_FRAMES, 360 * 60 - 30); W32(O_NEXTBOSS, 0xFFFFFFFF); slow_frames = 0;
     play(300); shot("22_dread_warn"); play(400); shot("23_dread");
     CHECK(R32(O_BOSSKIND) == 10, "Dreadnought spawned (kind %d)", R32(O_BOSSKIND));
     { uint32_t bo = RA(O_EN) + 39 * off(O_ENSZ); wr32(bo + 40, 300 * 256); }
@@ -288,6 +343,12 @@ int main(int argc, char **argv) {
     if (r32("state") == ST_VICTORY) { tap(KA); run(0, 4); }
     CHECK((R32(O_ENDLESS) & 0xFF) == 1 && r32("state") == ST_PLAY, "keep going: endless mode");
     play(600); shot("26_endless");
+    // deep endless: 10 minutes in, enemies are much tougher and hits cost 2 HP
+    W32(O_FRAMES, 40000); W32(O_ENDAT, 40000 - 10 * 3600); play(300); shot("26b_endless_10min");
+    { god = 0; for (int i = 0; i < 2000 && r32("state") != ST_PLAY; i++) play_frame();
+      W32(O_MAXHP, 9); W32(O_HP, 9); W32(O_INV, 0); int h0 = 9;
+      for (int i = 0; i < 3000 && R32(O_HP) == h0; i++) { if (r32("state") == ST_PLAY) W32(O_INV, 0); play_frame(); }
+      CHECK(R32(O_HP) == 7, "a hit deep in endless costs 2 HP (hp %d)", R32(O_HP)); god = 1; }
     // ---- 9. relic cache and power-ups
     for (int i = 0; i < 2000 && r32("state") != ST_PLAY; i++) play_frame();
     { uint32_t c = RA(O_CACHES); wr8(c, 1); wr32(c + 4, R32(O_PX)); wr32(c + 8, R32(O_PY)); }

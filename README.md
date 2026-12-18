@@ -2,7 +2,7 @@
 
 ![Stardrift: Rogue Run cover art](docs/cover.jpg)
 
-A pixel-art, auto-firing space roguelike. Your ship fires on its own; you steer, collect scrap and XP, pick upgrades, and try to last until the Dreadnought arrives at 10:00.
+A pixel-art, auto-firing space roguelike. Your ship fires on its own; you steer, collect scrap and XP, pick upgrades, and try to last until the Dreadnought arrives at 6:00, then push on in endless mode.
 
 **[Play it in your browser](https://storybook808.github.io/Stardrift/)** (GitHub Pages).
 
@@ -16,7 +16,9 @@ It comes in two editions built from the same design:
 - **4 ships** (Stardrift, Warden, Spark, Raven), each with its own starting weapon and stats, plus unlockable skins that fit any hull.
 - **12 weapons and 6 passives**, and 12 evolutions: max a weapon, level its partner passive, and open a supply crate.
 - **Enemies and bosses:** asteroids, splitters, hunting drones, shield drones, chargers and turrets, then the Mothership, the Hive Queen and the final Dreadnought.
-- **Rerolls, banishes and skips** on level-up picks.
+- **Rerolls, banishes and skips** on level-up picks, plus **risk cards** that trade something now for power later or a bigger score multiplier.
+- **Random events** of about 25 seconds, good or bad: Nebula, Ion Storm, Meteor Shower, Solar Wind, Salvage Field and Starfall.
+- **Endless mode** after the Dreadnought: enemy HP, numbers, speed and shot speed keep climbing, with a boss every 1:30.
 - **Hangar:** spend scrap between runs on permanent upgrades, with refunds.
 - **Threat levels** for extra difficulty after your first win, plus 14 achievements.
 - **Saves** that survive closing the app mid-run, with export and import on the web edition.
