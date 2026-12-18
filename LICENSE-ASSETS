@@ -5,6 +5,7 @@ Creative Commons Zero v1.0 Universal (CC0 1.0), whose full text follows below:
 
   - music/  (all five MP3 tracks, generated with Google Gemini)
   - docs/  (the cover art and social preview image, generated with Google Gemini)
+  - gba/cover.jpg  (the GBA edition cover, generated with Google Gemini)
   - The pixel art: the sprite maps and palettes inside index.html and
     gba/art.json, and the icon files icon-192.png, icon-512.png and
     apple-touch-icon.png
