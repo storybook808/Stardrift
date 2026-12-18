@@ -2119,7 +2119,7 @@ function step() {
     }
     case 'settings': {
       if (resetAsk) {   // confirmation dialog: CANCEL is picked by default
-        const RL = resetLayout(), go = i => { resetAsk = false; if (i === 1) resetProgress(); else sfx.select(); };
+        const RL = resetLayout(), go = i => { const m = resetAsk; resetAsk = false; if (i !== 1) sfx.select(); else if (m === 'unlock') unlockEverything(); else resetProgress(); };
         if (hit('l') || hit('r') || hit('u') || hit('d')) { resetSel = 1 - resetSel; sfx.select(); }
         if (hit('b') || hit('start')) go(0); else if (hit('a')) go(resetSel);
         else for (const p of tapList) { const i = RL.btns.findIndex(b => inRect(p, b)); if (i >= 0) { go(i); break; } }
@@ -2136,7 +2136,7 @@ function step() {
         if (inRect(p, L.back)) { state = setFrom; break; }
         if (setFrom === 'title' && p.y >= L.P.y && p.y < L.P.y + 22 && p.x >= L.P.x && p.x < L.P.x + 80) {   // the title: easter egg
           eggTaps = tick - eggAt < 60 ? eggTaps + 1 : 1; eggAt = tick;
-          if (eggTaps === 7) { eggTaps = 0; unlockEverything(); }
+          if (eggTaps === 7) { eggTaps = 0; resetAsk = 'unlock'; resetSel = 0; sfx.select(); }
           break;
         }
         const i = L.rows.findIndex(r => inRect(p, r));
@@ -2823,20 +2823,36 @@ const SETTING_ROWS = [
   { label: 'CONTROLLER ICONS', get: () => ({ auto: 'AUTO', xbox: 'XBOX', ps: 'PLAYSTATION', switch: 'SWITCH PRO' })[settings.pad],
     cycle: d => { const o = ['auto', 'xbox', 'ps', 'switch']; settings.pad = o[(o.indexOf(settings.pad) + d + 4) % 4]; } },
   { label: 'RESET PROGRESS', danger: true, get: () => setFrom === 'title' ? 'ERASE' : 'FROM TITLE ONLY',
-    cycle: () => { if (setFrom === 'title') { resetAsk = true; resetSel = 0; } else sfx.denied(); } },
+    cycle: () => { if (setFrom === 'title') { resetAsk = 'reset'; resetSel = 0; } else sfx.denied(); } },
 ];
+// Confirmation dialogs in Settings: erase progress, or the easter egg's unlock-everything. Text wraps to the
+// panel, so it fits a narrow phone screen as well as a wide one.
+const ASKS = {
+  reset:  { title: 'ERASE ALL PROGRESS?', col: '#ff3b3b', ok: 'ERASE', body: 'SCRAP, UPGRADES, SHIPS, SKINS, MISSIONS, RECORDS AND STATS WILL BE LOST. THIS CANNOT BE UNDONE.' },
+  unlock: { title: 'UNLOCK EVERYTHING?', col: '#ffd84a', ok: 'UNLOCK', body: 'ALL SHIPS, SKINS, UPGRADES, THREAT LEVELS AND CODEX ENTRIES. THIS SKIPS THE GRIND AND CANNOT BE UNDONE.' },
+};
+function wrapText(str, maxW, sc = 1) {
+  const lines = []; let cur = '';
+  for (const w of str.split(' ')) { const t = cur ? cur + ' ' + w : w; if (tw(t, sc) <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } }
+  if (cur) lines.push(cur);
+  return lines;
+}
 function resetLayout() {
-  const P = center(Math.min(W - 8, 280), 86), bw = 90;
-  return { P, btns: [{ x: P.x + 12, y: P.y + P.h - 24, w: bw, h: 18 }, { x: P.x + P.w - 12 - bw, y: P.y + P.h - 24, w: bw, h: 18 }] };
+  const a = ASKS[resetAsk] || ASKS.reset, w = Math.min(W - 8, 280), inner = w - 16;
+  const tsc = tw(a.title, 2) <= inner ? 2 : 1, tl = wrapText(a.title, inner, tsc), body = wrapText(a.body, inner);
+  const h = 10 + tl.length * 8 * tsc + 6 + body.length * 10 + 8 + 18 + 8;
+  const P = center(w, h), bw = Math.min(90, (w - 30) / 2 | 0), by = P.y + P.h - 26;
+  return { P, a, tsc, tl, body, btns: [{ x: P.x + 10, y: by, w: bw, h: 18 }, { x: P.x + P.w - 10 - bw, y: by, w: bw, h: 18 }] };
 }
 function drawResetAsk() {
-  const { P, btns } = resetLayout();
+  const { P, a, tsc, tl, body, btns } = resetLayout();
   ctx.fillStyle = '#05030fcc'; ctx.fillRect(0, 0, W, H); panel(P);
-  ctext('ERASE ALL PROGRESS?', P.y + 10, '#ff3b3b', 2);
-  ctext('SCRAP, UPGRADES, SHIPS, SKINS, MISSIONS,', P.y + 32, '#aab4d0');
-  ctext('RECORDS AND STATS. THIS CANNOT BE UNDONE.', P.y + 42, '#aab4d0');
+  let y = P.y + 10;
+  for (const l of tl) { ctext(l, y, a.col, tsc); y += 8 * tsc; }
+  y += 6;
+  for (const l of body) { ctext(l, y, '#aab4d0'); y += 10; }
   button(btns[0], 'CANCEL', '#f4f6ff', resetSel === 0);
-  button(btns[1], 'ERASE', '#ff3b3b', resetSel === 1);
+  button(btns[1], a.ok, a.col, resetSel === 1);
 }
 function settingsLayout() {
   const w = Math.min(W - 8, 300), h = 28 + SETTING_ROWS.length * 15 + 6 + 48 + 22;

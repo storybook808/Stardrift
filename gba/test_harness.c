@@ -173,7 +173,9 @@ int main(int argc, char **argv) {
         tap(KA); run(0, 3);
         CHECK(r32("state") == ST_SETTINGS, "settings open (%u)", r32("state"));
         for (int i = 0; i < 7; i++) tap(KSEL);
-        run(0, 2); shot("41_unlocked");
+        run(0, 2); shot("41a_unlock_ask");
+        CHECK(rd8(A("sv") + 297) == 0, "easter egg asks first");
+        tap(KR); tap(KA); run(0, 2); shot("41_unlocked");
         CHECK(rd8(A("sv") + 297) == 1 && rd8(A("sv") + 32) == 10, "easter egg unlocks everything (flag %u, threat max %u)", rd8(A("sv") + 297), rd8(A("sv") + 32));
         tap(KD); tap(KD); tap(KD); tap(KA); run(0, 3); shot("42_reset_confirm");
         tap(KA); run(0, 3);

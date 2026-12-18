@@ -2665,12 +2665,13 @@ static void draw_settings(void) {
     put_ptext(1, 0, "SETTINGS", C_YELLOW);
     if (reset_ask) {
         fill_panel(2, 5, 27, 14);
-        put_pcenter(6, "ERASE ALL PROGRESS?", C_RED);
-        put_pcenter(8, "SCRAP, UPGRADES, SHIPS,", C_GREY);
-        put_pcenter(9, "SKINS, MISSIONS, RECORDS", C_GREY);
-        put_pcenter(10, "AND STATS. NO UNDO.", C_GREY);
+        int un = reset_ask == 2;   // 1: erase progress, 2: the easter egg's unlock-everything
+        put_pcenter(6, un ? "UNLOCK EVERYTHING?" : "ERASE ALL PROGRESS?", un ? C_YELLOW : C_RED);
+        put_pcenter(8, un ? "SHIPS, SKINS, UPGRADES," : "SCRAP, UPGRADES, SHIPS,", C_GREY);
+        put_pcenter(9, un ? "THREAT LEVELS AND CODEX." : "SKINS, MISSIONS, RECORDS", C_GREY);
+        put_pcenter(10, un ? "SKIPS THE GRIND. NO UNDO." : "AND STATS. NO UNDO.", C_GREY);
         put_ptext(6, 12, reset_sel == 0 ? ">CANCEL" : " CANCEL", reset_sel == 0 ? C_YELLOW : C_WHITE);
-        put_ptext(18, 12, reset_sel == 1 ? ">ERASE" : " ERASE", reset_sel == 1 ? C_YELLOW : C_RED);
+        put_ptext(18, 12, reset_sel == 1 ? (un ? ">UNLOCK" : ">ERASE") : (un ? " UNLOCK" : " ERASE"), reset_sel == 1 ? C_YELLOW : un ? C_GOLD : C_RED);
         hint("A PICKS  B CANCELS");
         return;
     }
@@ -2804,12 +2805,12 @@ static void step_settings(void) {
     if (reset_ask) {
         if (pressed(KEY_LEFT) || pressed(KEY_RIGHT)) { reset_sel ^= 1; sfx_select(); draw_settings(); }
         if (pressed(KEY_B) || pressed(KEY_START) || (pressed(KEY_A) && reset_sel == 0)) { reset_ask = 0; sfx_select(); draw_settings(); }
-        else if (pressed(KEY_A)) { reset_ask = 0; reset_progress(); draw_settings(); }
+        else if (pressed(KEY_A)) { int m = reset_ask; reset_ask = 0; if (m == 2) unlock_everything(); else reset_progress(); draw_settings(); }
         return;
     }
     if (pressed(KEY_SELECT) && set_from == ST_TITLE) {
         egg_n = tick - egg_at < 60 ? egg_n + 1 : 1; egg_at = tick;
-        if (egg_n == 7) { egg_n = 0; unlock_everything(); draw_settings(); }
+        if (egg_n == 7) { egg_n = 0; reset_ask = 2; reset_sel = 0; sfx_select(); draw_settings(); return; }
     }
     int s0 = set_sel;
     set_sel = nav(set_sel, 5);
