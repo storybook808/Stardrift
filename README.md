@@ -72,6 +72,7 @@ manifest.webmanifest    PWA manifest
 sw.js                   offline service worker (bump CACHE on every release)
 icon-*.png, apple-touch-icon.png
 music/                  five MP3 tracks used by both editions
+fonts/                  Silkscreen pixel font (served locally, SIL OFL in fonts/OFL.txt)
 gba/                    Game Boy Advance port (C, linker script, asset converters, cover.jpg)
 docs/                   cover art and the GitHub social preview image
 .nojekyll               tells GitHub Pages to serve the files as-is
@@ -82,7 +83,7 @@ docs/                   cover art and the GitHub social preview image
 - Game design, code and pixel art made with Claude (Anthropic). The sprites are drawn in code; no image generator was used for them.
 - Cover art (`docs/` and the GBA cover `gba/cover.jpg`) generated with Google Gemini.
 - Music generated with Google Gemini: *Flight Deck Protocol*, *Sector Seven Breach*, *Hyper-Drive Engagement*, *Vector Escape* and *Iron Orbit Clash*.
-- Pixel font: [Silkscreen](https://fonts.google.com/specimen/Silkscreen) by Jason Kottke (SIL Open Font License).
+- Pixel font: [Silkscreen](https://fonts.google.com/specimen/Silkscreen) by Jason Kottke (SIL Open Font License, see [fonts/OFL.txt](fonts/OFL.txt)), bundled so the game never calls out to a font server.
 
 ### About AI-generated content
 

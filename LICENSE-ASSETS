@@ -13,8 +13,8 @@ Creative Commons Zero v1.0 Universal (CC0 1.0), whose full text follows below:
 All other files, including the game code that draws and plays these assets,
 are covered by the MIT License in LICENSE.
 
-The Silkscreen font, loaded from Google Fonts, is not part of this
-repository and stays under its own SIL Open Font License.
+The Silkscreen font in fonts/ is not covered by this dedication. It stays
+under its own SIL Open Font License, included as fonts/OFL.txt.
 
 -------------------------------------------------------------------------------
 

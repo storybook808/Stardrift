@@ -13,12 +13,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#05030f;--ink:#e8ecff;--dim:#7d88b8;--accent:#ffd84a;--edge:#2a3466}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;overscroll-behavior:none}
+@font-face{font-family:"Silkscreen";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/silkscreen-latin.woff2) format("woff2")}
 body{font:16px/1.5 "Silkscreen",ui-monospace,monospace;display:flex;flex-direction:column;
  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
  background:radial-gradient(120% 80% at 50% 0%,#141c4a 0%,#05030f 60%) fixed;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -601,12 +600,20 @@ let settings = { touch: 'float', stick: 1, sound: true, music: 2, shake: true, n
 const freshBest = () => ({ score: 0, secs: 0 }), freshStats = () => ({ runs: 0, kills: 0, secs: 0, bosses: 0, evos: [], bestStreak: 0 });
 const freshMeta = () => ({ scrap: 0, ranks: {}, missions: [], ship: 0, threat: 0, threatMax: 0, skin: {}, seen: ['classic'], mastery: {}, ek: {}, dex: { u: [], r: [] }, unlockAll: false });
 let best = freshBest(), stats = freshStats(), meta = freshMeta();
+// Whole numbers from 0 to max; anything else becomes 0.
+const num = (x, max = 1e12) => Math.min(max, Math.max(0, Math.floor(Number(x) || 0)));
+const cleanNums = (v, max) => { const o = {}; if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (typeof k === 'string' && k.length <= 24) o[k] = num(x, max); return o; };
+const cleanBest = b => ({ score: num(b && b.score), secs: num(b && b.secs) });
+const cleanStats = t => { t = t && typeof t === 'object' ? t : {};
+  return { runs: num(t.runs), kills: num(t.kills), secs: num(t.secs), bosses: num(t.bosses), bestStreak: num(t.bestStreak), wins: num(t.wins),
+    evos: Array.isArray(t.evos) ? t.evos.filter(x => typeof x === 'string' && x.length <= 32).slice(0, 50) : [] }; };
 try {
   const v = JSON.parse(localStorage.getItem('stardrift.save'));
   if (v) {
-    best = { ...best, ...v.best }; stats = { ...stats, ...v.stats };
-    if (v.meta) meta = { scrap: Number(v.meta.scrap) || 0, ranks: { ...(v.meta.ranks || {}) },
-      missions: Array.isArray(v.meta.missions) ? v.meta.missions : [], ship: Number(v.meta.ship) || 0,
+    // Other pages on the same github.io origin can write this storage, so every field is checked like an import.
+    best = cleanBest(v.best); stats = cleanStats(v.stats);
+    if (v.meta) meta = { scrap: num(v.meta.scrap), ranks: cleanNums(v.meta.ranks, 99),
+      missions: Array.isArray(v.meta.missions) ? v.meta.missions.filter(id => typeof id === 'string' && id.length <= 24).slice(0, 200) : [], ship: num(v.meta.ship, 99),
       threat: Math.min(10, Math.max(0, Number(v.meta.threat) || 0)), threatMax: Math.min(10, Math.max(0, Number(v.meta.threatMax) || 0)),
       mastery: cleanCounts(v.meta.mastery), ek: cleanCounts(v.meta.ek), dex: cleanDex(v.meta.dex),
       unlockAll: v.meta.unlockAll === true, skin: cleanSkins(v.meta.skin), seen: Array.isArray(v.meta.seen) ? v.meta.seen.filter(id => SKINS.some(s => s.id === id)) : ['classic'] };
@@ -619,7 +626,7 @@ try {
         music: [0, 1, 2, 3, 4].includes(t.music) ? t.music : 2,
         hand: t.hand === 'left' || t.hand === 'right' ? t.hand : t.touch === 'right' ? 'left' : 'right' };
     }
-  } else { const b = JSON.parse(localStorage.getItem('stardrift.best')); if (b) best = { ...best, ...b }; }
+  } else { const b = JSON.parse(localStorage.getItem('stardrift.best')); if (b) best = cleanBest(b); }
 } catch (e) {}
 const saveData = () => ({ game: 'stardrift', version: 4, saved: new Date().toISOString(), best, stats, meta, history, settings });
 const HISTORY_MAX = 50;
@@ -1543,7 +1550,7 @@ function recoverLive() {
   const n = x => Math.max(0, Math.floor(Number(x) || 0));
   const mul = Math.min(6, Math.max(1, Number(v.mul) || 1));
   const payout = payoutFor(n(v.scrap), n(v.secs), n(v.bosses), mul);
-  bankRun({ ...v, scrap: payout });
+  bankRun({ ...v, scrap: payout, score: num(v.score, 1e9), secs: num(v.secs, 1e9), kills: num(v.kills, 1e9), bosses: num(v.bosses, 99), streak: num(v.streak, 1e9) });
   saveBest();
   say('LAST RUN ENDED  +' + payout + ' SCRAP', '#6fe3ff');
 }
