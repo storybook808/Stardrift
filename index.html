@@ -391,6 +391,7 @@ const SKIN_GOALS = {
 };
 function skinUnlocked(k) {
   const s = SKINS[k];
+  if (meta.unlockAll) return true;
   if (s.ship !== undefined) return shipUnlocked(s.ship);
   const [c, n] = SKIN_GOALS[s.id].prog(); return c >= n;
 }
@@ -597,7 +598,9 @@ const sfx = {
 let history = [];   // past runs, newest first
 // Player settings. They belong to this device, so importing a save never changes them.
 let settings = { touch: 'float', stick: 1, sound: true, music: 2, shake: true, numbers: true, pad: 'auto', hand: 'right' };
-let best = { score: 0, secs: 0 }, stats = { runs: 0, kills: 0, secs: 0, bosses: 0, evos: [], bestStreak: 0 }, meta = { scrap: 0, ranks: {}, missions: [], ship: 0, threat: 0, threatMax: 0, skin: {}, seen: ['classic'], mastery: {}, ek: {}, dex: { u: [], r: [] } };
+const freshBest = () => ({ score: 0, secs: 0 }), freshStats = () => ({ runs: 0, kills: 0, secs: 0, bosses: 0, evos: [], bestStreak: 0 });
+const freshMeta = () => ({ scrap: 0, ranks: {}, missions: [], ship: 0, threat: 0, threatMax: 0, skin: {}, seen: ['classic'], mastery: {}, ek: {}, dex: { u: [], r: [] }, unlockAll: false });
+let best = freshBest(), stats = freshStats(), meta = freshMeta();
 try {
   const v = JSON.parse(localStorage.getItem('stardrift.save'));
   if (v) {
@@ -606,7 +609,7 @@ try {
       missions: Array.isArray(v.meta.missions) ? v.meta.missions : [], ship: Number(v.meta.ship) || 0,
       threat: Math.min(10, Math.max(0, Number(v.meta.threat) || 0)), threatMax: Math.min(10, Math.max(0, Number(v.meta.threatMax) || 0)),
       mastery: cleanCounts(v.meta.mastery), ek: cleanCounts(v.meta.ek), dex: cleanDex(v.meta.dex),
-      skin: cleanSkins(v.meta.skin), seen: Array.isArray(v.meta.seen) ? v.meta.seen.filter(id => SKINS.some(s => s.id === id)) : ['classic'] };
+      unlockAll: v.meta.unlockAll === true, skin: cleanSkins(v.meta.skin), seen: Array.isArray(v.meta.seen) ? v.meta.seen.filter(id => SKINS.some(s => s.id === id)) : ['classic'] };
     if (Array.isArray(v.history)) history = v.history.map(cleanRun).filter(Boolean);
     if (v.settings && typeof v.settings === 'object') {
       const t = v.settings;
@@ -689,6 +692,7 @@ picker.addEventListener('change', async () => {
     const vmis = Array.isArray(vm.missions) ? vm.missions.filter(id => MISSIONS.some(m => m.id === id)) : [];
     meta.missions = [...new Set([...meta.missions, ...vmis])];
     meta.threatMax = Math.min(10, Math.max(meta.threatMax || 0, n(vm.threatMax)));
+    meta.unlockAll = meta.unlockAll || vm.unlockAll === true;
     meta.skin = { ...cleanSkins(vm.skin), ...meta.skin };
     for (const [key, src] of [['mastery', cleanCounts(vm.mastery)], ['ek', cleanCounts(vm.ek)]])
       for (const [k, x] of Object.entries(src)) meta[key][k] = Math.max(meta[key][k] || 0, x);
@@ -862,7 +866,7 @@ const DESC = {
   14: ['PULLS ENEMIES IN','LASTS LONGER','WIDER PULL','CORE DEALS DAMAGE','COLLAPSES IN A BLAST'],
   15: ['BOUNCING SAW DISC','+2 BOUNCES','TWO DISCS','FASTER DISCS','DISCS NEVER STOP'],
 };
-const PASSIVE = { 4: '+1 MAX HP AND REPAIR', 5: '+MOVE SPEED', 6: '+PICKUP RANGE', 7: '-10% COOLDOWNS', 16: '+10% AREA', 17: '+15% DURATION' };
+const PASSIVE = { 4: '+1 MAX HP AND +1 HP', 5: '+MOVE SPEED', 6: '+PICKUP RANGE', 7: '-10% COOLDOWNS', 16: '+10% AREA', 17: '+15% DURATION' };
 // Extra Codex notes for weapons that combine with another
 const DEX_NOTE = { 13: 'FREEZES FOES. CHAIN ZAP HITS THEM 2X', 8: 'JUMPS. FROZEN FOES TAKE 2X FROM IT', 12: 'MORE DAMAGE THE FASTER YOU MOVE' };
 // Amplifier and Fuel Cell scale areas and durations
@@ -883,8 +887,8 @@ const ENEMY_DEX = [
   { k: 'dart', name: 'DART', desc: 'IMMUNE SPINNING IN, THEN CHARGES', spr: () => SP.dart },
   { k: 'turret', name: 'TURRET', desc: 'FIRES AIMED BULLETS', spr: () => SP.turret },
   { k: 'mothership', name: 'MOTHERSHIP', desc: 'BOSS. BULLET WALLS', spr: () => SP.boss },
-  { k: 'hive', name: 'HIVE QUEEN', desc: 'BOSS. SPAWNS DRONES', spr: () => SP.hive },
-  { k: 'dread', name: 'DREADNOUGHT', desc: 'FINAL BOSS AT 10:00', spr: () => SP.dread },
+  { k: 'hive', name: 'HIVE QUEEN', desc: 'BOSS. GUARDS AND BLINKS', spr: () => SP.hive },
+  { k: 'dread', name: 'DREADNOUGHT', desc: 'FINAL BOSS AT 6:00', spr: () => SP.dread },
 ];
 // Weapon evolutions: a maxed weapon plus its partner passive at level 3 or more
 // can evolve when you open a supply crate.
@@ -941,9 +945,9 @@ const MISSIONS = [
   { id: 'beyond',   name: 'BEYOND',        desc: 'SURVIVE 15:00',        reward: 400, test: r => r.secs >= 900 },
 ];
 // ------------------------------------------------------------ late game: threat, relics, ultimates, sectors, modifiers, power-ups
-const FINAL_AT = 600 * 60;   // the Dreadnought arrives at 10:00
+const FINAL_AT = 360 * 60;   // the Dreadnought arrives at 6:00
 const THREAT_MODS = ['NORMAL DIFFICULTY', 'ENEMIES +12% HP PER LEVEL', 'ELITES TWICE AS COMMON', 'BOSSES EVERY 1:40',
-  'ENEMY SHOTS 20% FASTER', '-1 STARTING HP', 'NEW ENEMIES 1:00 SOONER', 'ELITE MODIFIERS FROM 2:00', 'REPAIRS HEAL HALF',
+  'ENEMY SHOTS 20% FASTER', '-1 STARTING HP', 'NEW ENEMIES 1:00 SOONER', 'ELITE MODIFIERS FROM 1:30', 'REPAIRS HEAL 1 HP',
   'DREADNOUGHT +50% HP', 'EVERYTHING 25% TOUGHER'];
 const RELICS = [
   { name: 'VAMPIRIC CORE', desc: 'HEAL 1 HP PER 40 KILLS' },
@@ -957,27 +961,62 @@ const RELICS = [
   { name: 'LUCKY DICE',    desc: '+2 REROLLS, +1 PER BOSS' },
   { name: 'SURGE CELL',    desc: 'ULTIMATE CHARGES 50% FASTER' },
 ];
-const RELIC = 300, RELIC_SKIP = 399;
+const RELIC = 300, RELIC_SKIP = 399, RISK = 400;
+// Risk cards: give something up now for power later or a bigger score. Each can be taken once a run.
+const RISKS = [
+  { name: 'BLOOD PACT',  desc: '-1 MAX HP, +25% DAMAGE',             ok: () => S.maxhp > 1 && !hasRelic(1) },
+  { name: 'HIGH STAKES', desc: 'ENEMIES +25% HP, SCORE X1.5' },
+  { name: 'SWARM CALL',  desc: '+40% MORE ENEMIES, +40% XP' },
+  { name: 'NO REPAIRS',  desc: 'NO MORE REPAIR KITS, SCORE X2' },
+  { name: 'INVESTMENT',  desc: 'SKIP THIS, +2 LEVELS AFTER A BOSS' },
+  { name: 'HOT SHOTS',   desc: 'ENEMY SHOTS 25% FASTER, SCORE X1.5' },
+  { name: 'SCRAP BET',   desc: 'LOSE 1 HP NOW, +50% SCRAP',          ok: () => S.hp > 1 },
+  { name: 'OVERHEAT',    desc: 'COOLDOWNS -20%, ENEMIES 15% FASTER' },
+];
+const riskPool = () => RISKS.map((_, k) => k).filter(k => !S.risks.includes(k) && (!RISKS[k].ok || RISKS[k].ok()));
+function takeRisk(k) {
+  S.risks.push(k); S.shake = Math.max(S.shake, 6);
+  if (k === 0) { S.maxhp--; S.hp = Math.min(S.hp, S.maxhp); S.dmgMul *= 1.25; }
+  else if (k === 1) { S.riskHp *= 1.25; S.scoreMul *= 1.5; }
+  else if (k === 2) { S.riskRate *= 1.4; S.xpMul *= 1.4; }
+  else if (k === 3) { S.noRepair = true; S.scoreMul *= 2; }
+  else if (k === 4) S.invest += 2;
+  else if (k === 5) { S.ebSpd *= 1.25; S.scoreMul *= 1.5; }
+  else if (k === 6) { S.hp--; S.scrapMul *= 1.5; }
+  else if (k === 7) { S.riskCd *= .8; S.riskSpd *= 1.15; }
+}
+// Repair kits heal 2 HP (1 at threat 8+ or in endless), so they can't keep a maxed-out ship alive forever.
+const repairAmt = () => S.threat >= 8 || S.endless ? 1 : 2;
 const ULTS = [
   { name: 'OVERDRIVE', desc: 'DOUBLE FIRE RATE, +50% DMG', dur: 360 },
   { name: 'BULWARK',   desc: 'INVULNERABLE DAMAGING SHIELD', dur: 300 },
   { name: 'STORM',     desc: 'LIGHTNING STRIKES EVERYTHING', dur: 180 },
   { name: 'BARRAGE',   desc: '16 HOMING MISSILES', dur: 30 },
 ];
-const SECTORS = [
-  { name: 'DEEP SPACE',    bg: '#05030f', desc: 'CALM BEFORE THE STORM' },
-  { name: 'NEBULA',        bg: '#110618', desc: 'VISIBILITY REDUCED' },
-  { name: 'ION STORM',     bg: '#031018', desc: 'MAGNET WEAKENED' },
-  { name: 'ASTEROID BELT', bg: '#0e0904', desc: 'HEAVY ROCK WAVES' },
+// Random events: each lasts 25 s, then a quiet 35-55 s before the next. Index 0 is "no event".
+const EVENTS = [
+  { name: 'DEEP SPACE',    bg: '#05030f', desc: '' },
+  { name: 'NEBULA',        bg: '#110618', desc: 'VISIBILITY REDUCED', bad: true },
+  { name: 'ION STORM',     bg: '#031018', desc: 'MAGNET WEAKENED', bad: true },
+  { name: 'METEOR SHOWER', bg: '#0e0904', desc: 'HEAVY ROCK WAVES', bad: true },
+  { name: 'SOLAR WIND',    bg: '#140d02', desc: 'WEAPONS FIRE 30% FASTER' },
+  { name: 'SALVAGE FIELD', bg: '#071207', desc: 'DOUBLE SCRAP' },
+  { name: 'STARFALL',      bg: '#060a1a', desc: 'DOUBLE XP' },
 ];
-const SECTOR_LEN = 180 * 60;
+const EVENT_LEN = 25 * 60;
 const AFFIXES = { fast: '#ffe066', armored: '#9aa3b8', volatile: '#ff3b3b', splitting: '#c070ff', reflect: '#56d8ff' };
 const POWERS = [
   { id: 'over', name: 'OVERCHARGE', dur: 600 }, { id: 'vac', name: 'VACUUM', dur: 90 },
   { id: 'warp', name: 'TIME WARP', dur: 480 },  { id: 'bomb', name: 'BOMB', dur: 0 },
 ];
 const hasRelic = k => S.relics.includes(k);
-const hpScale = () => S.diff * (S.endless ? 1 + .15 * Math.max(0, (S.frames - FINAL_AT) / 3600) : 1);
+// Endless: minutes since the Dreadnought fell. Enemy HP grows 20% a minute (compounding), and numbers,
+// speed and shot speed climb too, so every extra minute is harder than the last.
+const endMin = () => S.endless ? Math.max(0, (S.frames - S.endAt) / 3600) : 0;
+const hpScale = () => S.diff * S.riskHp * (S.endless ? 1.2 ** endMin() : 1);
+const enemySpd = () => (1 + .03 * S.threat) * S.riskSpd * (S.endless ? Math.min(1.5, 1 + .04 * endMin()) : 1);
+const ebMul = () => S.ebSpd * (S.endless ? Math.min(1.6, 1 + .05 * endMin()) : 1);
+const enemyCap = () => S.endless ? Math.min(80, 48 + 4 * endMin() | 0) : 48;
 const rank = id => meta.ranks[id] || 0;
 const shipUnlocked = i => !SHIPS[i].unlock || meta.missions.includes(SHIPS[i].unlock);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1010,22 +1049,24 @@ function newRun(shipIdx = 0) {
     magMul: (1 + .15 * rank('tractor')) * sh.mag, xpMul: 1 + .08 * rank('growth'), scrapMul: (1 + .15 * rank('salvage')) * (1 + .25 * th),
     threat: th, diff: 1 + .12 * th + (th >= 10 ? .25 : 0), ebSpd: th >= 4 ? 1.2 : 1, bossEvery: th >= 3 ? 100 * 60 : BOSS_EVERY,
     relics: [], ult: 0, ultT: 0, ultBanner: 0, won: false, endless: false, finalSpawned: false, victoryT: 0, warnFinal: false,
-    power: {}, powerups: [], caches: [], blasts: [], sector: 0, secBanner: 0, vamp: 0, ionFlash: 0, cdMod: 1, dmgNow: 1,
+    power: {}, powerups: [], caches: [], blasts: [], sector: 0, secBanner: 0, evT: 0, lastEv: 0, nextEv: (50 + rnd(20)) * 60, vamp: 0, ionFlash: 0, cdMod: 1, dmgNow: 1,
     rerolls: rank('reroll'), banish: rank('banish'), banned: [], wk: {}, ek: {},
+    risks: [], scoreMul: 1, riskHp: 1, riskRate: 1, riskSpd: 1, riskCd: 1, noRepair: false, invest: 0, endAt: 0,
     mb: Object.fromEntries(WEAPONS.map(id => [NAMES[id], 1 + .05 * starsOf(id)])),
     starsAt: Object.fromEntries(WEAPONS.map(id => [id, starsOf(id)])),
     cdB: 0, cdM: 0, cdN: 0, cdC: 0, cdR: 0, cdMine: 0, cdW: 0, novaT: 0, novaR: 0, orbA: 0, spawn: 60,
-    nextBoss: th >= 3 ? 100 * 60 : BOSS_EVERY, warn: 0, bossKills: 0, bossesSpawned: 0, shake: 0, bossHit: false, cleanBoss: false,
+    nextBoss: th >= 3 ? 100 * 60 : BOSS_EVERY, endlessBosses: 0, warn: 0, bossKills: 0, bossesSpawned: 0, shake: 0, bossHit: false, cleanBoss: false,
     streak: 0, bestStreak: 0, dmgBy: {}, done: [], banners: [],
     score: 0, kills: 0, frames: 0, scrap: 0, payout: 0, wing: [],
     en: [], shots: [], miss: [], trails: [], gems: [], booms: [], eb: [], crates: [], bits: [], mines: [], bolts: [], nums: [],
     newBest: false };
 }
 const streakMul = () => Math.min(4, 1 + Math.floor(S.streak / 25) * .5);
+const ptsMul = () => streakMul() * S.scoreMul;   // risk cards raise S.scoreMul
 
 // ------------------------------------------------------------ enemies
 function spawnEnemy(force) {
-  if (S.en.length >= 48) return;
+  if (S.en.length >= enemyCap()) return;
   const t = secs(), r = rnd(100), te = t + (S.threat >= 6 ? 60 : 0);
   let type = force || 'rock';
   if (force) {}
@@ -1064,10 +1105,10 @@ function spawnEnemy(force) {
     e.x = rnd(W - 16); e.y = -16;
     e.vx = (rnd(97) - 48) / 256; e.vy = (110 + rnd(120) + Math.min(240, t)) / 256;
     e.hp = type === 'iron' ? 12 + t / 25 | 0 : type === 'split' ? 5 + t / 50 | 0 : 3 + t / 60 | 0;
-    const k = 1 + .03 * S.threat; e.vx *= k; e.vy *= k;
+    const k = enemySpd(); e.vx *= k; e.vy *= k;
   }
-  // Elite modifiers: from 4:00 (2:00 at threat 7+), some enemies roll a trait shown by a coloured aura.
-  const affT = S.threat >= 7 ? 120 : 240;
+  // Elite modifiers: from 3:00 (1:30 at threat 7+), some enemies roll a trait shown by a coloured aura.
+  const affT = S.threat >= 7 ? 90 : 180;
   if (!e.elite && t >= affT && rnd(100) < Math.min(25, 8 + (t - affT) / 24)) {
     const ks = Object.keys(AFFIXES); e.affix = ks[rnd(ks.length)];
     e.hp *= e.affix === 'armored' ? 2.5 : 1.3;
@@ -1077,17 +1118,23 @@ function spawnEnemy(force) {
   S.en.push(e);
   return e;
 }
+// Which boss comes next: Mothership and Hive Queen take turns; in endless every third boss is another Dreadnought.
+const nextBossKind = () => S.endless && S.endlessBosses % 3 === 2 ? 'dread' : S.bossesSpawned % 2 ? 'hive' : 'mothership';
+const BOSS_NAME = { mothership: 'MOTHERSHIP', hive: 'HIVE QUEEN', dread: 'DREADNOUGHT' };
 function spawnBoss() {
+  const kind = nextBossKind();
+  if (S.endless) S.endlessBosses++;
+  if (kind === 'dread') { spawnFinal(); return; }
   S.bossesSpawned++;
-  const hive = S.bossesSpawned % 2 === 0;
-  const hp = 260 * (1 + .9 * (S.bossesSpawned - 1)) * hpScale();
-  S.en.push({ type: 'boss', kind: hive ? 'hive' : 'mothership', name: hive ? 'HIVE QUEEN' : 'MOTHERSHIP',
-    s: 32, x: W / 2 - 16, y: -34, vx: 0, vy: 0, hp, maxhp: hp, flash: 0, hitcd: 0, t: 0, acc: 0 });
+  const hive = kind === 'hive';
+  const hp = 320 * (1 + 1.6 * (S.bossesSpawned - 1)) * hpScale() * (S.endless ? 1.5 : 1);
+  S.en.push({ type: 'boss', kind, name: BOSS_NAME[kind],
+    s: 32, x: W / 2 - 16, y: -34, vx: 0, vy: 0, hp, maxhp: hp, flash: 0, hitcd: 0, t: 0, acc: 0, hx: W / 2 - 16, hy: 20, blink: 0 });
   S.bossHit = false;
 }
 function spawnFinal() {
   S.finalSpawned = true;
-  const hp = 3000 * S.diff * (S.threat >= 9 ? 1.5 : 1);
+  const hp = 4500 * S.diff * (S.threat >= 9 ? 1.5 : 1) * (S.endless ? hpScale() / S.diff : 1);
   S.en.push({ type: 'boss', kind: 'dread', name: 'DREADNOUGHT', s: 64, x: W / 2 - 32, y: -66, vx: 0, vy: 0, hp, maxhp: hp, flash: 0, hitcd: 0, t: 0, acc: 0, ph: 1 });
   S.bossHit = false;
 }
@@ -1129,21 +1176,31 @@ function updateBoss(e) {
     }
     if (e.t % (rage ? 40 : 60) === 0) aimedShot(x, y, 1.7, [-.22, 0, .22]);
   } else {
-    // Hive Queen: sways, sprays a rotating spiral, and births drones.
-    e.y = 20 + Math.sin(mt / 45) * 8;
-    if (e.t % 210 < 120 && e.t % 6 === 0 && S.eb.length < 220) {
+    // Hive Queen: hides behind a ring of guard drones that soak up shots, and every few seconds
+    // blinks out (can't be hurt while faded) and reappears somewhere else. Sprays a spiral; births chasers in rage.
+    if (e.blink > 0) {
+      e.blink--;
+      if (e.blink === 20) { e.hx = 18 + rnd(W - 68); e.hy = 14 + rnd(34); }
+    } else if (mt % (rage ? 200 : 280) === 140) e.blink = 40;
+    e.x = Math.max(2, Math.min(W - 34, e.hx + Math.sin(mt / 60) * 26));
+    e.y = e.hy + Math.sin(mt / 45) * 8;
+    if (!e.blink && e.t % 210 < 120 && e.t % 6 === 0 && S.eb.length < 220) {
       const arms = rage ? 3 : 2;
       for (let k = 0; k < arms; k++) { const a = e.t * .09 + k * Math.PI * 2 / arms; S.eb.push({ x, y, vx: Math.cos(a) * 1.05, vy: Math.sin(a) * 1.05 }); }
     }
-    if (e.t % (rage ? 150 : 200) === 0 && S.en.length < 40) for (let k = 0; k < 3; k++)
-      S.en.push({ type: 'drone', s: 16, x: x - 8 + (k - 1) * 14, y: y - 4, vx: (k - 1) * .5, vy: .6, hp: 2 + secs() / 70 | 0, flash: 0, hitcd: 0, flip: 0, t: 0, acc: 0 });
+    const guards = e.guards = S.en.filter(o => o.guard === e && !o.dead).length;   // while any live, she takes 40% less damage
+    if ((mt === 1 || e.t % (rage ? 300 : 420) === 0) && guards < 4 && S.en.length < enemyCap() - 4) for (let k = guards; k < 4; k++)
+      S.en.push({ type: 'drone', guard: e, ga: k * Math.PI / 2 + e.t * .035, s: 16, x, y, vx: 0, vy: 0,
+        hp: (8 + secs() / 15 | 0) * hpScale(), flash: 0, hitcd: 0, flip: 0, t: 0, acc: 0 });
+    if (rage && e.t % 180 === 0 && S.en.length < enemyCap() - 8) for (let k = 0; k < 2; k++)
+      S.en.push({ type: 'drone', s: 16, x: x - 8 + (k ? 10 : -10), y: y - 4, vx: (k ? .5 : -.5), vy: .6, hp: (2 + secs() / 70 | 0) * hpScale(), flash: 0, hitcd: 0, flip: 0, t: 0, acc: 0 });
   }
 }
 
 // XP for the next level grows faster than linearly, so late levels come at a steadier pace.
 const xpNeed = lv => 5 + lv * 4 + Math.floor(lv * lv * .35);
 function addXp(n) {
-  S.xp += n * S.xpMul;
+  S.xp += n * S.xpMul * (S.sector === 6 ? 2 : 1);
   while (S.xp >= S.need) { S.xp -= S.need; S.lv++; S.pending++; S.need = xpNeed(S.lv); }
 }
 const POINTS = { rock: 10, shard: 5, split: 20, drone: 15, shield: 30, dart: 25, turret: 60, iron: 50 };
@@ -1157,14 +1214,14 @@ function killEnemy(e) {
   S.streak++; S.bestStreak = Math.max(S.bestStreak, S.streak);
   addUlt(e.type === 'boss' ? 25 : e.elite ? 8 : e.affix ? 2 : .5);
   if (hasRelic(0) && ++S.vamp >= 40) { S.vamp = 0; if (S.hp < S.maxhp) { S.hp++; S.nums.push({ x: S.px + 8, y: S.py - 6, v: '+1 HP', t: 40, always: true }); } }
-  if (e.type === 'boss' && e.kind === 'dread') {
+  if (e.type === 'boss' && e.kind === 'dread' && !S.endless) {
     for (let i = 0; i < 22; i++) S.booms.push({ x: e.x + rnd(60) - 6, y: e.y + rnd(60) - 6, t: 16 + rnd(30) });
     for (let i = 0; i < 20; i++) S.gems.push({ x: e.x + rnd(56), y: e.y + rnd(56), big: true });
     for (let i = 0; i < 40; i++) S.bits.push({ x: e.x + rnd(56), y: e.y + rnd(56) });
     S.caches.push({ x: e.x + 24, y: e.y + 24 });
-    S.score += 10000 * streakMul() | 0; S.shake = 40; S.bossKills++; S.eb = [];
+    S.score += 10000 * ptsMul() | 0; S.shake = 40; S.bossKills++; S.eb = [];
     if (!S.bossHit) S.cleanBoss = true;
-    S.won = true; S.victoryT = 120;
+    S.won = true; S.victoryT = 120; S.pending += S.invest; S.invest = 0;
     S.scrap += Math.round(150 * (1 + .25 * S.threat));
     stats.wins = (stats.wins || 0) + 1;
     S.unlocked = S.threat >= (meta.threatMax || 0) && S.threat < 10;
@@ -1178,10 +1235,12 @@ function killEnemy(e) {
     for (let i = 0; i < 15; i++) S.bits.push({ x: e.x + rnd(28), y: e.y + rnd(28) });
     S.crates.push({ x: e.x + 8, y: e.y + 8 });
     S.caches.push({ x: e.x + 8, y: e.y + 20 });
-    S.score += 1000 * streakMul() | 0; S.shake = 26; S.bossKills++; S.eb = [];
+    S.score += 1000 * ptsMul() | 0; S.shake = 26; S.bossKills++; S.eb = [];
     if (!S.bossHit) S.cleanBoss = true;
     if (hasRelic(8)) S.rerolls++;
-    S.nextBoss = S.frames + S.bossEvery;
+    if (S.invest) { S.pending += S.invest; S.invest = 0; S.nums.push({ x: S.px + 8, y: S.py - 14, v: 'INVESTMENT PAYS OFF', t: 70, always: true }); }
+    // Main run: bosses keep to their slots (2:00, 4:00) but come at least 45 s apart; endless: one every 1:30 after a kill.
+    S.nextBoss = S.endless ? S.frames + S.bossEvery : Math.max(S.frames + 45 * 60, (S.bossesSpawned + 1) * S.bossEvery);
     sfx.bossDie();
     return;
   }
@@ -1200,9 +1259,9 @@ function killEnemy(e) {
     S.en.push({ type: 'shard', s: 8, x: e.x + 4 + d * 3, y: e.y + 4, vx: d * 1.1, vy: .8, hp: (1 + secs() / 120 | 0) * hpScale(), flash: 0, hitcd: 0, flip: rnd(4), t: 0, acc: 0 });
   if (e.affix === 'volatile') S.blasts.push({ x: ecx(e), y: ecy(e), r: 30, d: 0, hurts: true });
   if (hasRelic(2) && rnd(100) < 25) S.blasts.push({ x: ecx(e), y: ecy(e), r: 24, d: 6, src: 'RELICS' });
-  if (secs() >= 300 && S.powerups.length < 1 && (rnd(1000) < 6 || (e.elite && rnd(100) < 30)))
+  if (secs() >= 180 && S.powerups.length < 1 && (rnd(1000) < 6 || (e.elite && rnd(100) < 30)))
     S.powerups.push({ x: ecx(e) - 4, y: ecy(e) - 4, k: rnd(POWERS.length), t: 0 });
-  S.score += (e.elite ? 200 : POINTS[e.type]) * (e.affix ? 1.5 : 1) * streakMul() | 0;
+  S.score += (e.elite ? 200 : POINTS[e.type]) * (e.affix ? 1.5 : 1) * ptsMul() | 0;
   sfx.boom();
 }
 function addUlt(n) { if (S.ultT > 0) return; S.ult = Math.min(100, S.ult + n * (hasRelic(9) ? 1.5 : 1)); }
@@ -1242,11 +1301,12 @@ function flushNum(e) {
   e.acc = 0;
 }
 // Darts can't be hurt while they spin in; shots, missiles and beams pass them by.
-const immune = e => e.type === 'dart' && e.phase === 'enter';
+const immune = e => (e.type === 'dart' && e.phase === 'enter') || (e.type === 'boss' && e.blink > 0);
 function damage(e, d, src = 'RAM') {
   if (e.dead || immune(e)) return;
   let dealt = d * S.dmgNow * (S.mb[src] || 1);
   if (e.frozenT > 0) { if (src === 'CHAIN ZAP') dealt *= 2; else if (S.L[13] >= 5) dealt *= 1.25; }   // frozen: Chain Zap combo
+  if (e.guards) dealt *= .6;   // Hive Queen's brood shield
   if (e.affix === 'reflect' && (src === 'BLASTER' || src === 'REAR GUN' || src === 'WINGMEN') && rnd(100) < 15) aimedShot(ecx(e), ecy(e), 1.6);
   S.dmgBy[src] = (S.dmgBy[src] || 0) + dealt;
   e.acc += dealt;
@@ -1308,7 +1368,12 @@ function rollChoices(mode) {
     if (k >= 0) c.push(EVO + k);
   }
   while (c.length < 3 && pool.length) c.push(pool.splice(rnd(pool.length), 1)[0]);
-  if (c.length < 3) c.push(REPAIR);
+  const risks = riskPool();
+  // From 1:00 a level-up sometimes swaps one card for a risk card; once upgrades run out, risks fill the gaps.
+  if (mode === 'level' && c.length === 3 && secs() >= 60 && risks.length && rnd(100) < 20) c[2] = RISK + risks.splice(rnd(risks.length), 1)[0];
+  while (c.length < 3 && risks.length) c.push(RISK + risks.splice(rnd(risks.length), 1)[0]);
+  if (c.length < 3 && !S.noRepair) c.push(REPAIR);
+  if (!c.length) c.push(RELIC_SKIP);
   return c;
 }
 function openLevelUp(mode = 'level') {
@@ -1344,17 +1409,18 @@ function banishChoice(i) {
   const pool = rollChoices(luMode).filter(x => x < NAMES.length && !choices.includes(x));
   const more = [...WEAPONS, ...PASSIVES].filter(x => !choices.includes(x) && !S.banned.includes(x) && pool.includes(x));
   if (more.length) choices[i] = more[rnd(more.length)];
-  else if (!choices.includes(REPAIR)) choices[i] = REPAIR;
+  else if (!choices.includes(REPAIR) && !S.noRepair) choices[i] = REPAIR;
   else { choices.splice(i, 1); cursor = Math.min(cursor, choices.length - 1); }
 }
 function applyChoice(id) {
-  if (id === REPAIR) { S.hp = S.threat >= 8 ? Math.min(S.maxhp, S.hp + Math.ceil(S.maxhp / 2)) : S.maxhp; S.score += 500; }
+  if (id === REPAIR) { S.hp = Math.min(S.maxhp, S.hp + repairAmt()); S.score += 500; }
   else if (id === RELIC_SKIP) S.score += 300;
+  else if (id >= RISK) takeRisk(id - RISK);
   else if (id >= RELIC) addRelic(id - RELIC);
   else if (id >= EVO) {
     const k = id - EVO; S.evo[k] = true; S.score += 1000; S.shake = 10;
     stats.evos = [...new Set([...(stats.evos || []), EVOS[k].name])];
-  } else { S.L[id]++; if (id === 4) { if (!hasRelic(1)) S.maxhp++; S.hp = S.maxhp; } }
+  } else { S.L[id]++; if (id === 4) { if (!hasRelic(1)) S.maxhp++; S.hp = Math.min(S.maxhp, S.hp + 1); } }
   if (luMode === 'level') S.pending--;
   sfx.select();
   checkMissions();
@@ -1368,7 +1434,7 @@ function victoryLayout() {
 function victoryAct(i) {
   sfx.select();
   if (i === 0) {   // keep going: endless mode, tougher every minute, a boss every 1:30
-    S.endless = true; S.bossEvery = 90 * 60; S.nextBoss = S.frames + 45 * 60; state = 'play';
+    S.endless = true; S.endAt = S.frames; S.bossEvery = 90 * 60; S.nextBoss = S.frames + 45 * 60; state = 'play';
     S.nums.push({ x: W / 2, y: H / 2, v: 'ENDLESS MODE', t: 90, always: true });
   } else endRun();
 }
@@ -1413,7 +1479,7 @@ function hurt() {
   if (S.ultT > 0 && S.ship === 1) return;                       // Bulwark: invulnerable
   if (hasRelic(3) && rnd(100) < 10) { S.inv = 40; S.nums.push({ x: S.px + 8, y: S.py - 6, v: 'DODGE', t: 30, always: true }); return; }
   if (hasRelic(7)) S.blasts.push({ x: S.px + 8, y: S.py + 8, r: 44, d: 20, src: 'RELICS' });
-  S.hp--; S.inv = hasRelic(3) ? 150 : 75; S.shake = 10; sfx.hurt();
+  S.hp -= endMin() >= 8 ? 2 : 1; S.inv = hasRelic(3) ? 150 : 75; S.shake = 10; sfx.hurt();   // deep in endless, hits cost 2 HP
   S.streak = 0;
   if (S.en.some(e => e.type === 'boss')) S.bossHit = true;
   if (S.hp <= 0) endRun();
@@ -1582,15 +1648,18 @@ function updatePlay() {
   if (S.frames % 300 === 0) saveLive();
   // Modifiers for this frame: relics, power-ups and Overdrive.
   const overdrive = S.ultT > 0 && S.ship === 0;
-  S.cdMod = (hasRelic(5) ? .85 : 1) * (S.power.over ? .5 : 1) * (overdrive ? .5 : 1);
+  S.cdMod = (hasRelic(5) ? .85 : 1) * (S.power.over ? .5 : 1) * (overdrive ? .5 : 1) * (S.sector === 4 ? .7 : 1) * S.riskCd;
   S.dmgNow = S.dmgMul * (hasRelic(1) ? 2 : 1) * (overdrive ? 1.5 : 1);
   for (const k in S.power) if (--S.power[k] <= 0) delete S.power[k];
   const frozen = S.power.warp && (S.frames & 1);   // Time Warp: enemies move every other frame
   if (S.ultBanner) S.ultBanner--;
   if (S.victoryT && --S.victoryT === 0) { state = 'victory'; victorySel = 0; joy = null; saveLive(); return; }
-  // Sectors change every three minutes.
-  const sec = Math.floor(S.frames / SECTOR_LEN) % SECTORS.length;
-  if (sec !== S.sector) { S.sector = sec; S.secBanner = 220; sfx.warn(); }
+  // Random events: short, good or bad, never the same one twice in a row.
+  if (S.sector) { if (--S.evT <= 0) { S.sector = 0; S.nextEv = S.frames + (35 + rnd(21)) * 60; } }
+  else if (S.frames >= S.nextEv) {
+    let k; do k = 1 + rnd(EVENTS.length - 1); while (k === S.lastEv);
+    S.sector = S.lastEv = k; S.evT = EVENT_LEN; S.secBanner = 220; sfx.warn();
+  }
   if (S.secBanner) S.secBanner--;
   if (S.sector === 3 && S.frames % 200 === 0) for (let k = 0; k < 3; k++) {
     const e = spawnEnemy(rnd(4) ? 'rock' : 'iron'); if (e) { e.vx = (rnd(2) ? 1 : -1) * (.3 + rnd(40) / 100); e.vy *= 1.2; }
@@ -1616,14 +1685,14 @@ function updatePlay() {
 
   // Boss every two minutes, announced by a warning; Mothership and Hive Queen take turns.
   const boss = S.en.find(e => e.type === 'boss' && !e.dead);
-  if (!S.endless && !S.finalSpawned) {   // the Dreadnought at 10:00; no regular boss in the 40 s before it
+  if (!S.endless && !S.finalSpawned) {   // the Dreadnought at 6:00; no regular boss in the 40 s before it
     if (S.frames >= FINAL_AT && !boss && !S.warn) { S.warn = 180; S.warnFinal = true; S.nextBoss = Infinity; sfx.warn(); }
     else if (S.nextBoss !== Infinity && S.nextBoss > FINAL_AT - 40 * 60) S.nextBoss = Infinity;
   }
   if (!boss && !S.warn && S.frames >= S.nextBoss) { S.warn = 150; S.nextBoss = Infinity; sfx.warn(); }
   if (S.warn && --S.warn === 0) { if (S.warnFinal) { S.warnFinal = false; spawnFinal(); } else spawnBoss(); }
   if (--S.spawn <= 0) {
-    const rate = 1 + .05 * S.threat + (S.endless ? .1 * Math.max(0, S.frames - FINAL_AT) / 3600 : 0);
+    const rate = (1 + .05 * S.threat + .15 * endMin()) * S.riskRate;
     S.spawn = (Math.max(6, Math.min(40, 40 - t / 6)) + rnd(8)) * (boss || S.warn ? 2.2 : 1) / rate;
     spawnEnemy();
     if (t > 120 && rnd(3) === 0) spawnEnemy();
@@ -1768,7 +1837,7 @@ function updatePlay() {
       if (d < v.R && d > 2) { const f = 1.1 * (1 - d / v.R) + .25; e.x += dx / d * f; e.y += dy / d * f; }
       if (core && d < 12 && S.frames % 10 === 0) damage(e, S.evo[10] ? 2.5 : 1.5, 'VORTEX');
     }
-    if (S.evo[10]) for (const b of S.eb) if ((b.x - v.x) ** 2 + (b.y - v.y) ** 2 < v.R * v.R) { b.x -= b.vx * S.ebSpd * .5; b.y -= b.vy * S.ebSpd * .5; }
+    if (S.evo[10]) for (const b of S.eb) if ((b.x - v.x) ** 2 + (b.y - v.y) ** 2 < v.R * v.R) { b.x -= b.vx * ebMul() * .5; b.y -= b.vy * ebMul() * .5; }
     if (v.t >= v.life) {
       v.dead = true;
       if (vl >= 5) { S.blasts.push({ x: v.x, y: v.y, r: v.R * .6, d: 10, src: 'VORTEX' }); S.shake = Math.max(S.shake, 4); sfx.boom(); }
@@ -1855,7 +1924,7 @@ function updatePlay() {
   // Enemies
   const pcx = S.px + 8, pcy = S.py + 8, norb = orbCount();
   const orbs = []; for (let i = 0; i < norb; i++) orbs.push(orbPos(i));
-  const odmg = S.evo[2] ? 4 : S.L[2] >= 5 ? 3 : 2, ds = (150 + Math.min(300, t) / 2) / 256 * (1 + .03 * S.threat);
+  const odmg = S.evo[2] ? 4 : S.L[2] >= 5 ? 3 : 2, ds = (150 + Math.min(300, t) / 2) / 256 * enemySpd();
   for (const e of S.en) {
     if (e.dead) continue;
     if (e.flash) e.flash--;
@@ -1892,7 +1961,11 @@ function updatePlay() {
       else { e.t++; if (e.t % 80 === 40) aimedShot(ecx(e), ecy(e) + 6, 1.4); }
       if (e.t > 420) e.t++;
       if (e.y > H + 4) { e.dead = true; continue; }
+    } else if (e.guard && !e.guard.dead) {   // Hive Queen's guard: circles her and blocks shots
+      e.ga += .035; const q = e.guard;
+      e.x = ecx(q) - 8 + Math.cos(e.ga) * 26; e.y = ecy(q) - 8 + Math.sin(e.ga) * 22;
     } else {
+      if (e.guard) e.guard = null;   // its queen died: it hunts the player like any drone
       if (e.type === 'drone' || e.type === 'shield') {
         const k = (e.elite ? .8 : e.type === 'shield' ? .85 : 1) * (e.affix === 'fast' ? 1.6 : 1);
         e.vx += pcx - 8 > e.x ? .047 : -.047; e.vy += pcy - 8 > e.y ? .047 : -.047;
@@ -1912,7 +1985,7 @@ function updatePlay() {
 
   // Enemy bullets (Aegis orbs block them)
   for (const b of S.eb) {
-    if (!frozen) { b.x += b.vx * S.ebSpd; b.y += b.vy * S.ebSpd; }
+    if (!frozen) { const m = ebMul(); b.x += b.vx * m; b.y += b.vy * m; }
     if (b.x < -8 || b.x > W + 8 || b.y < -8 || b.y > H + 8) { b.dead = true; continue; }
     if (S.evo[2] && orbs.some(([ox, oy]) => Math.abs(ox + 4 - b.x) < 6 && Math.abs(oy + 4 - b.y) < 6)) { b.dead = true; continue; }
     if (!S.inv && Math.abs(b.x - pcx) < 4 && Math.abs(b.y - pcy) < 4) { b.dead = true; hurt(); if (S.hp <= 0) return; }
@@ -1939,7 +2012,7 @@ function updatePlay() {
     return Math.abs(dx) < 9 + size / 4 && Math.abs(dy) < 9 + size / 4;
   };
   for (const g of S.gems) if (pull(g, 8)) { g.dead = true; addXp(g.big ? 4 : 1); S.score += 2; sfx.gem(); }
-  for (const b of S.bits) if (pull(b, 8)) { b.dead = true; S.scrap += hasRelic(6) ? 2 : 1; sfx.bit(); }
+  for (const b of S.bits) if (pull(b, 8)) { b.dead = true; S.scrap += (hasRelic(6) ? 2 : 1) * (S.sector === 5 ? 2 : 1); sfx.bit(); }
   let crate = false, cache = false;
   for (const c of S.crates) if (pull(c, 16)) { c.dead = true; crate = true; }
   for (const c of S.caches) if (pull(c, 16)) { c.dead = true; cache = true; }
@@ -1957,12 +2030,12 @@ function updatePlay() {
   else if (S.pending > 0) {
     if (upgradesLeft()) openLevelUp('level');
     else {   // everything is maxed: take a small bonus without stopping the action
-      S.hp = Math.min(S.maxhp, S.hp + S.pending); S.score += 250 * S.pending; S.pending = 0;
-      S.nums.push({ x: S.px + 8, y: S.py - 6, v: 'MAX LEVEL +1 HP', t: 50, always: true }); sfx.gem();
+      S.score += 250 * S.pending * S.scoreMul | 0; S.pending = 0;
+      S.nums.push({ x: S.px + 8, y: S.py - 6, v: 'MAX LEVEL +250', t: 50, always: true }); sfx.gem();
     }
   }
 }
-const upgradesLeft = () => rollChoices('level').some(id => id !== REPAIR);
+const upgradesLeft = () => rollChoices('level').some(id => id !== REPAIR && id !== RELIC_SKIP);
 
 // ------------------------------------------------------------ layout of menus
 const center = (w, h) => ({ x: (W - w) / 2 | 0, y: (H - h) / 2 | 0, w, h });
@@ -2038,6 +2111,13 @@ function step() {
       break;
     }
     case 'settings': {
+      if (resetAsk) {   // confirmation dialog: CANCEL is picked by default
+        const RL = resetLayout(), go = i => { resetAsk = false; if (i === 1) resetProgress(); else sfx.select(); };
+        if (hit('l') || hit('r') || hit('u') || hit('d')) { resetSel = 1 - resetSel; sfx.select(); }
+        if (hit('b') || hit('start')) go(0); else if (hit('a')) go(resetSel);
+        else for (const p of tapList) { const i = RL.btns.findIndex(b => inRect(p, b)); if (i >= 0) { go(i); break; } }
+        break;
+      }
       const L = settingsLayout(), n = SETTING_ROWS.length;
       setSel = menuNav(n + 1, setSel);
       const change = (i, d) => { SETTING_ROWS[i].cycle(d); saveBest(); sfx.select(); };
@@ -2047,6 +2127,11 @@ function step() {
       if (hit('b') || hit('start')) state = setFrom;
       for (const p of tapList) {
         if (inRect(p, L.back)) { state = setFrom; break; }
+        if (setFrom === 'title' && p.y >= L.P.y && p.y < L.P.y + 22 && p.x >= L.P.x && p.x < L.P.x + 80) {   // the title: easter egg
+          eggTaps = tick - eggAt < 60 ? eggTaps + 1 : 1; eggAt = tick;
+          if (eggTaps === 7) { eggTaps = 0; unlockEverything(); }
+          break;
+        }
         const i = L.rows.findIndex(r => inRect(p, r));
         if (i >= 0) { setSel = i; change(i, 1); break; }
       }
@@ -2269,7 +2354,7 @@ function drawWorld() {
     const f = e.flash;
     switch (e.type) {
       case 'boss': img = e.kind === 'dread' ? (f ? SP.dreadW : SP.dread) : e.kind === 'hive' ? (f ? SP.hiveW : SP.hive) : (f ? SP.bossW : SP.boss); break;
-      case 'drone': img = f ? SP.droneW : e.elite ? SP.droneE : SP.drone; break;
+      case 'drone': img = f ? SP.droneW : e.elite ? SP.droneE : e.guard ? SP.droneS : SP.drone; break;
       case 'shield': img = f ? SP.droneW : SP.droneS; break;
       case 'dart': img = f ? SP.dartW : SP.dart; break;
       case 'turret': img = f ? SP.turretW : SP.turret; break;
@@ -2284,6 +2369,9 @@ function drawWorld() {
         ctx.strokeStyle = (tick & 4) ? '#ffffffcc' : '#bff6ff88'; ctx.setLineDash([2, 3]);
         ctx.beginPath(); ctx.arc(ecx(e), ecy(e), 12, -tick / 6, -tick / 6 + Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
+    } else if (e.blink > 0 || e.guards) {   // Hive Queen: brood-shield ring; blinking fades her out, moves her, fades her back in
+      if (e.guards) { ctx.strokeStyle = (tick & 8) ? '#c0ff7088' : '#c0ff7044'; ctx.beginPath(); ctx.arc(ecx(e), ecy(e), 20, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.globalAlpha = e.blink > 0 ? Math.max(.08, Math.abs(e.blink - 20) / 20) : 1; ctx.drawImage(img, e.x | 0, e.y | 0, e.s, e.s); ctx.globalAlpha = 1;
     } else ctx.drawImage(img, e.x | 0, e.y | 0, e.s, e.s);
     if (e.frozenT > 0) { ctx.fillStyle = '#bff6ff80'; ctx.fillRect(e.x | 0, e.y | 0, e.s, e.s); ctx.strokeStyle = '#ffffff'; ctx.strokeRect((e.x | 0) + .5, (e.y | 0) + .5, e.s - 1, e.s - 1); }
     else if (e.slowT > 0) { ctx.fillStyle = '#56d8ff30'; ctx.fillRect(e.x | 0, e.y | 0, e.s, e.s); }
@@ -2394,17 +2482,20 @@ function drawHud() {
   }
   if (S.warn && (tick >> 3) & 1) {
     ctext('WARNING', H / 2 - 24 | 0, '#ff3b3b', 3);
-    ctext((S.warnFinal ? 'DREADNOUGHT' : S.bossesSpawned % 2 ? 'HIVE QUEEN' : 'MOTHERSHIP') + ' APPROACHING', H / 2 + 4 | 0, '#ffd84a');
+    ctext((S.warnFinal ? 'DREADNOUGHT' : BOSS_NAME[nextBossKind()]) + ' APPROACHING', H / 2 + 4 | 0, '#ffd84a');
   }
   if (S.secBanner && S.frames > 120 && !S.warn) {
-    const sct = SECTORS[S.sector];
-    ctext('SECTOR: ' + sct.name, H / 2 + 22 | 0, '#6fe3ff', 2);
-    ctext(sct.desc, H / 2 + 42 | 0, '#aab4d0');
+    const ev = EVENTS[S.sector];
+    if (S.sector) {
+      ctext('EVENT: ' + ev.name, H / 2 + 22 | 0, ev.bad ? '#ff8a2a' : '#9dff70', 2);
+      ctext(ev.desc, H / 2 + 42 | 0, '#aab4d0');
+    }
   }
   if (S.ultBanner) ctext(ULTS[S.ship].name + '!', H / 2 - 50 | 0, '#ffd84a', 3);
   // Active power-ups and relics along the bottom
   const pw = Object.keys(S.power).map(k => POWERS.find(p => p.id === k).name + ' ' + Math.ceil(S.power[k] / 60)).join('   ');
   if (pw) ctext(pw, H - 14, '#ff8a2a');
+  if (S.sector) { const ev = EVENTS[S.sector]; ctext(ev.name + ' ' + Math.ceil(S.evT / 60), H - (pw ? 24 : 14), ev.bad ? '#ff8a2a' : '#9dff70'); }
   S.relics.forEach((k, i) => ctx.drawImage(SP.relic[k], W - 12 - i * 10, H - 14));
   drawUlt();
   S.banners.slice(0, 2).forEach((b, i) => {
@@ -2439,6 +2530,15 @@ function drawLevelUp() {
       text(skip ? '+300 POINTS' : RELICS[id - RELIC].desc, r.x + 30, r.y + 24, '#aab4d0');
       return;
     }
+    if (id >= RISK) {   // risk card: red, with the trade spelled out
+      ctx.fillStyle = on ? '#4a1424' : '#2a0a14'; ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = on ? '#ffd84a' : '#ff3b3b'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+      ctx.drawImage(SP.mine[1], r.x + 6, r.y + 12, 16, 16);
+      text(RISKS[id - RISK].name, r.x + 30, r.y + 8, on ? '#ffd84a' : '#f4f6ff');
+      text('RISK', r.x + r.w - 6 - tw('RISK'), r.y + 8, '#ff3b3b');
+      text(RISKS[id - RISK].desc, r.x + 30, r.y + 24, '#ffb0b0');
+      return;
+    }
     if (luBan && on) { ctx.strokeStyle = banishable(id) ? '#ff3b3b' : '#5a6ab0'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); }
     ctx.globalAlpha = luBan && !banishable(id) ? .4 : 1;
     ctx.drawImage(iconFor(id), r.x + 6, r.y + 12, 16, 16);
@@ -2448,7 +2548,7 @@ function drawLevelUp() {
     const isNew = isWeapon(id) && S.L[id] === 0;
     const tag = id === REPAIR ? '' : evo ? 'EVOLVE' : isNew ? 'NEW' : 'LV' + (S.L[id] + 1);
     text(tag, r.x + r.w - 6 - tw(tag), r.y + 8, evo ? '#ffe066' : isNew ? '#6fe3ff' : on ? '#ffd84a' : '#aab4d0');
-    const d = id === REPAIR ? (S.threat >= 8 ? 'HEAL HALF +500 PTS' : 'FULL HP +500 PTS') : evo ? EVOS[id - EVO].desc : isWeapon(id) ? DESC[id][S.L[id]] : PASSIVE[id];
+    const d = id === REPAIR ? 'REPAIR ' + repairAmt() + ' HP +500 PTS' : evo ? EVOS[id - EVO].desc : isWeapon(id) ? DESC[id][S.L[id]] : PASSIVE[id];
     text(d, r.x + 30, r.y + 24, '#aab4d0');
     ctx.globalAlpha = 1;
   });
@@ -2546,8 +2646,8 @@ const DEX_TABS = ['UPGRADES', 'RELICS', 'ENEMIES'];
 let dexTab = 0, dexSel = -1;
 const dexEntries = t => t === 0 ? [...WEAPONS, ...PASSIVES].map(id => ({ kind: 'u', id })).concat(EVOS.map((_, k) => ({ kind: 'e', id: k })))
   : t === 1 ? RELICS.map((_, k) => ({ kind: 'r', id: k })) : ENEMY_DEX.map((_, k) => ({ kind: 'n', id: k }));
-const dexFound = e => e.kind === 'u' ? meta.dex.u.includes(e.id) : e.kind === 'e' ? (stats.evos || []).includes(EVOS[e.id].name)
-  : e.kind === 'r' ? meta.dex.r.includes(e.id) : (meta.ek[ENEMY_DEX[e.id].k] || 0) > 0;
+const dexFound = e => meta.unlockAll || (e.kind === 'u' ? meta.dex.u.includes(e.id) : e.kind === 'e' ? (stats.evos || []).includes(EVOS[e.id].name)
+  : e.kind === 'r' ? meta.dex.r.includes(e.id) : (meta.ek[ENEMY_DEX[e.id].k] || 0) > 0);
 const dexCount = () => { let f = 0, a = 0; for (let t = 0; t < 3; t++) for (const e of dexEntries(t)) { a++; if (dexFound(e)) f++; } return [f, a]; };
 function openCodex() { state = 'codex'; dexTab = 0; dexSel = 0; sfx.select(); }
 function codexLayout() {
@@ -2686,7 +2786,21 @@ function drawSkins() {
 // ------------------------------------------------------------ settings
 let setSel = 0;
 let setFrom = 'title';
-function openSettings(from = 'title') { setFrom = from; state = 'settings'; setSel = 0; }
+function openSettings(from = 'title') { setFrom = from; state = 'settings'; setSel = 0; resetAsk = false; eggTaps = 0; }
+// Erase all progress (settings stay). Only from the title screen, never mid-run, and only after a confirmation.
+let resetAsk = false, resetSel = 0, eggTaps = 0, eggAt = 0;
+function resetProgress() {
+  best = freshBest(); stats = freshStats(); meta = freshMeta(); history = [];
+  clearLive(); saveBest(); shipSel = 0;
+  say('PROGRESS ERASED', '#ff7090'); sfx.denied();
+}
+// Easter egg: tap the SETTINGS title 7 times in a row to unlock every ship, upgrade, skin, threat level and codex entry.
+function unlockEverything() {
+  meta.unlockAll = true; meta.threatMax = 10;
+  meta.missions = [...new Set([...meta.missions, ...MISSIONS.map(m => m.id)])];
+  for (const m of META) meta.ranks[m.id] = m.cost.length;
+  saveBest(); say('EVERYTHING UNLOCKED'); sfx.mission();
+}
 const onOff = k => ({ get: () => settings[k] ? 'ON' : 'OFF', cycle: () => { settings[k] = !settings[k]; } });
 const TOUCH_MODES = ['float', 'left', 'right', 'off'];
 const SETTING_ROWS = [
@@ -2701,7 +2815,22 @@ const SETTING_ROWS = [
   { label: 'DAMAGE NUMBERS', ...onOff('numbers') },
   { label: 'CONTROLLER ICONS', get: () => ({ auto: 'AUTO', xbox: 'XBOX', ps: 'PLAYSTATION', switch: 'SWITCH PRO' })[settings.pad],
     cycle: d => { const o = ['auto', 'xbox', 'ps', 'switch']; settings.pad = o[(o.indexOf(settings.pad) + d + 4) % 4]; } },
+  { label: 'RESET PROGRESS', danger: true, get: () => setFrom === 'title' ? 'ERASE' : 'FROM TITLE ONLY',
+    cycle: () => { if (setFrom === 'title') { resetAsk = true; resetSel = 0; } else sfx.denied(); } },
 ];
+function resetLayout() {
+  const P = center(Math.min(W - 8, 280), 86), bw = 90;
+  return { P, btns: [{ x: P.x + 12, y: P.y + P.h - 24, w: bw, h: 18 }, { x: P.x + P.w - 12 - bw, y: P.y + P.h - 24, w: bw, h: 18 }] };
+}
+function drawResetAsk() {
+  const { P, btns } = resetLayout();
+  ctx.fillStyle = '#05030fcc'; ctx.fillRect(0, 0, W, H); panel(P);
+  ctext('ERASE ALL PROGRESS?', P.y + 10, '#ff3b3b', 2);
+  ctext('SCRAP, UPGRADES, SHIPS, SKINS, MISSIONS,', P.y + 32, '#aab4d0');
+  ctext('RECORDS AND STATS. THIS CANNOT BE UNDONE.', P.y + 42, '#aab4d0');
+  button(btns[0], 'CANCEL', '#f4f6ff', resetSel === 0);
+  button(btns[1], 'ERASE', '#ff3b3b', resetSel === 1);
+}
 function settingsLayout() {
   const w = Math.min(W - 8, 300), h = 28 + SETTING_ROWS.length * 15 + 6 + 48 + 22;
   const P = center(w, Math.min(h, H - 14));
@@ -2717,9 +2846,9 @@ function drawSettings() {
     const r = rows[i], on = i === setSel, v = row.get();
     ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
     if (on) { ctx.strokeStyle = '#ffd84a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); }
-    text(row.label, r.x + 5, r.y + 3, on ? '#ffd84a' : '#f4f6ff');
-    const shown = '< ' + v + ' >';
-    text(shown, r.x + r.w - 5 - tw(shown), r.y + 3, v === 'OFF' ? '#7d88b8' : '#6fe3ff');
+    text(row.label, r.x + 5, r.y + 3, row.danger ? '#ff7090' : on ? '#ffd84a' : '#f4f6ff');
+    const shown = row.danger ? v : '< ' + v + ' >';
+    text(shown, r.x + r.w - 5 - tw(shown), r.y + 3, row.danger ? (setFrom === 'title' ? '#ff3b3b' : '#7d88b8') : v === 'OFF' ? '#7d88b8' : '#6fe3ff');
   });
   // Controls for the device in use (touch shows how touch works instead)
   let y = rows[rows.length - 1].y + 19;
@@ -2742,6 +2871,7 @@ function drawSettings() {
     row2([['reroll', 'REROLL'], ['ult', 'ULTIMATE'], ['pause', 'PAUSE']]);
   }
   button(back, 'BACK', '#f4f6ff', setSel === SETTING_ROWS.length);
+  if (resetAsk) drawResetAsk();
 }
 
 // ------------------------------------------------------------ records
@@ -3069,10 +3199,10 @@ function drawScene() {
   if (state === 'codex') { drawCodex(); return; }
   if (state === 'missions') { drawMissions(); return; }
   if (state === 'records') { drawRecords(); return; }
-  if (state === 'settings') { drawSettings(); return; }
+  if (state === 'settings') { drawSettings(); drawToast(); return; }
   if (state === 'record') { drawRecord(); return; }
-  if (SECTORS[S.sector].bg !== '#05030f') {   // sector background tint behind the stars
-    ctx.globalAlpha = .6; ctx.fillStyle = SECTORS[S.sector].bg; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  if (S.sector) {   // event background tint behind the stars
+    ctx.globalAlpha = .6; ctx.fillStyle = EVENTS[S.sector].bg; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
   }
   const shaking = S.shake > 0 && !reduceMotion && settings.shake;
   if (shaking) { ctx.save(); const k = Math.min(4, S.shake / 4); ctx.translate((Math.random() * 2 - 1) * k | 0, (Math.random() * 2 - 1) * k | 0); }
