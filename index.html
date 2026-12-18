@@ -22,9 +22,6 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hi
 body{font:16px/1.5 "Silkscreen",ui-monospace,monospace;display:flex;flex-direction:column;
  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
  background:radial-gradient(120% 80% at 50% 0%,#141c4a 0%,#05030f 60%) fixed;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-/* iOS 26+ Home Screen apps blur a band under the status bar that runs past the safe-area inset,
-   so leave extra room there. Scales with the inset, so it adds nothing when the inset is 0 (landscape, desktop). */
-@media (display-mode:standalone),(display-mode:fullscreen){body{padding-top:calc(env(safe-area-inset-top) * 1.6)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
