@@ -65,6 +65,7 @@
 #define SB_FAR 30
 #define SB_NEAR 31
 #define SB_HUD 29
+#define VERSION "V42"
 #define W 240
 #define H 160
 
@@ -2661,6 +2662,7 @@ static void draw_title(void) {
         fmt_time(b, sv.best_secs); put_text(19, 17, b);
     }
     if (toast_t) put_center_ex(18, toast, toast_bank);
+    put_text_ex(26, 19, VERSION, T_FONT_BASE, C_DIM);
 }
 static void open_title(void) { state = ST_TITLE; game_palettes(); set_backdrop(0); draw_title(); }
 
@@ -2912,6 +2914,7 @@ static int set_sel, set_from, reset_ask, reset_sel, egg_n; static u32 egg_at;
 static void draw_settings(void) {
     full_panel();
     put_ptext(1, 0, "SETTINGS", C_YELLOW);
+    put_pright(28, 0, VERSION, C_DIM);
     if (reset_ask) {
         fill_panel(2, 5, 27, 14);
         int un = reset_ask == 2;   // 1: erase progress, 2: the easter egg's unlock-everything

@@ -37,6 +37,13 @@ body{font:16px/1.5 "Silkscreen",ui-monospace,monospace;display:flex;flex-directi
 <script>
 {
 let W = 320, H = 240;
+const VERSION = 'V42';   // matches sw.js CACHE ('stardrift-v42')
+let cachedVer = '';
+if (window.caches && caches.keys) caches.keys().then(ks => {
+  const k = ks.filter(x => x.startsWith('stardrift-')).sort().pop();
+  if (k) cachedVer = k.slice(10).toUpperCase();
+}).catch(() => {});
+const verLabel = () => cachedVer && cachedVer !== VERSION ? VERSION + ' (CACHE ' + cachedVer + ')' : VERSION;
 const STEP = 1000 / 60, SHORT = 240;
 const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const stage = document.getElementById('stage');
@@ -3138,6 +3145,7 @@ function drawSettings() {
   const { P, rows, back } = settingsLayout();
   panel(P);
   text('SETTINGS', P.x + 8, P.y + 7, '#ffd84a', 2);
+  const vl = verLabel(); text(vl, P.x + P.w - 8 - tw(vl), P.y + 10, '#7d88b8');
   SETTING_ROWS.forEach((row, i) => {
     const r = rows[i], on = i === setSel, v = row.get();
     ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -3512,6 +3520,7 @@ function drawScene() {
     const r = launchRect(), glow = (Math.sin(tick / 12) + 1) / 2;
     ctx.fillStyle = `rgba(255,216,74,${.08 + glow * .12})`; ctx.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
     button(r, 'LAUNCH', '#ffd84a', true);
+    const vl = verLabel(); text(vl, W - 6 - tw(vl), 4, '#7d88b8');
     return;
   }
   if (state === 'title') {
@@ -3524,6 +3533,7 @@ function drawScene() {
     const sr = titleStart(), on = titleSel === 0 && inputMode !== 'touch';
     button(sr, 'START RUN', ((tick >> 5) & 1) || on ? '#ffd84a' : '#c8a83a', on);
     titleButtons().forEach((bt, i) => button(bt, bt.label, bt.col || '#f4f6ff', inputMode !== 'touch' && titleSel === i + 1));
+    const vl = verLabel(); text(vl, W - 6 - tw(vl), 4, '#7d88b8');
     drawToast();
     return;
   }
