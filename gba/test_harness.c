@@ -330,9 +330,9 @@ int main(int argc, char **argv) {
     run(KSTART, 2); run(0, 4); shot("21_pause");
     CHECK(r32("state") == ST_PAUSE, "START pauses");
     run(KSTART, 2); run(0, 2);
-    // ---- 8. the Dreadnought at 6:00, victory, endless
+    // ---- 8. the Dreadnought at 4:30, victory, endless
     for (int i = 0; i < 2000 && r32("state") != ST_PLAY; i++) play_frame();
-    W32(O_FRAMES, 360 * 60 - 30); W32(O_NEXTBOSS, 0xFFFFFFFF); slow_frames = 0;
+    W32(O_FRAMES, 270 * 60 - 30); W32(O_NEXTBOSS, 0xFFFFFFFF); slow_frames = 0;
     play(300); shot("22_dread_warn"); play(400); shot("23_dread");
     CHECK(R32(O_BOSSKIND) == 10, "Dreadnought spawned (kind %d)", R32(O_BOSSKIND));
     { uint32_t bo = RA(O_EN) + 39 * off(O_ENSZ); wr32(bo + 40, 300 * 256); }

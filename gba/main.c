@@ -1,6 +1,6 @@
 // Stardrift: Rogue Run, the GBA edition of the web game.
 // Weapons fire automatically. Collect XP gems, level up, pick 1 of 3 upgrades.
-// Scrap buys permanent hangar upgrades; missions unlock ships; the Dreadnought waits at 6:00.
+// Scrap buys permanent hangar upgrades; missions unlock ships; the Dreadnought waits at 4:30.
 #include "types.h"
 #include "gfx.h"
 #include "music.h"
@@ -255,13 +255,14 @@ EWRAM_BSS static Save sv;
 
 // ---------------------------------------------------------------- sound
 static void sfx_shot(void);
-static int sfx_budget;
+static int sfx_budget, mis_sfx_cd, mhit_sfx_cd;
 #define SFX_OK (sv.sfx_on && sfx_budget-- > 0)
 #define SFX_ON (sv.sfx_on)
 static void sfx_shot(void)    { if (SFX_OK) { SND1SWEEP = 0x002A; SND1CNT = 0x6140; SND1FREQ = 0x8000 | 1800; } }
 static void sfx_boom(void)    { if (SFX_OK) { SND4CNT = 0xA200; SND4FREQ = 0x8000 | 0x0063; } }
+static void sfx_missile(void) { if (SFX_ON && !mis_sfx_cd) { mis_sfx_cd = 12; SND1SWEEP = 0x002B; SND1CNT = 0x7140; SND1FREQ = 0x8000 | 1050; SND4CNT = 0x7100; SND4FREQ = 0x8000 | 0x0053; } }
+static void sfx_mhit(void)    { if (SFX_OK && !mhit_sfx_cd) { mhit_sfx_cd = 8; SND4CNT = 0x8100; SND4FREQ = 0x8000 | 0x0065; } }
 static void sfx_hurt(void)    { if (SFX_ON) { SND4CNT = 0xF400; SND4FREQ = 0x8000 | 0x0071; } }
-static void sfx_gem(void)     { if (SFX_OK) { SND2CNT = 0x5180; SND2FREQ = 0x8000 | 1950; } }
 static void sfx_bit(void)     { if (SFX_OK) { SND2CNT = 0x5180; SND2FREQ = 0x8000 | 1850; } }
 static void sfx_nova(void)    { if (SFX_ON) { SND4CNT = 0xC300; SND4FREQ = 0x8000 | 0x0045; } }
 static void sfx_select(void)  { if (SFX_ON) { SND2CNT = 0x8180; SND2FREQ = 0x8000 | 1750; } }
@@ -269,6 +270,8 @@ static void sfx_warn(void)    { if (SFX_ON) { SND1SWEEP = 0x003F; SND1CNT = 0xF7
 static void sfx_bossdie(void) { if (SFX_ON) { SND4CNT = 0xF700; SND4FREQ = 0x8000 | 0x0077; } }
 static void sfx_zap(void)     { if (SFX_OK) { SND4CNT = 0x6100; SND4FREQ = 0x8000 | 0x0021; } }
 static void sfx_dash(void)    { if (SFX_OK) { SND1SWEEP = 0x0025; SND1CNT = 0x7280; SND1FREQ = 0x8000 | 1400; } }
+static void sfx_boost(void)   { if (SFX_ON) { SND1SWEEP = 0x0012; SND1CNT = 0x9180; SND1FREQ = 0x8000 | 1797; } }
+static void sfx_graze(void)   { if (SFX_OK) { SND2CNT = 0x4140; SND2FREQ = 0x8000 | 1998; } }
 static void sfx_lock(void)    { if (SFX_OK) { SND2CNT = 0x6140; SND2FREQ = 0x8000 | 1900; } }
 static void sfx_denied(void)  { if (SFX_ON) { SND2CNT = 0x8280; SND2FREQ = 0x8000 | 1100; } }
 // Short jingles play one note per step on channel 2.
@@ -293,6 +296,10 @@ static const u16 J_POWER[] = { NOTE(660), NOTE(880), NOTE(1320) };
 static const u16 J_RELIC[] = { NOTE(440), NOTE(554), NOTE(659), NOTE(880), NOTE(1108) };
 static const u16 J_VICTORY[] = { NOTE(523), NOTE(659), NOTE(784), NOTE(1046), NOTE(784), NOTE(1046), NOTE(1318) };
 static const u16 J_ULT[] = { NOTE(392), NOTE(523), NOTE(659), NOTE(784) };
+static const u16 GEM_NOTES[10] = { NOTE(880), NOTE(988), NOTE(1109), NOTE(1319), NOTE(1480), NOTE(1760), NOTE(1976), NOTE(2217), NOTE(2637), NOTE(2960) };
+static void sfx_gem(int chain) {
+    if (SFX_OK) { int k = chain < 0 ? 0 : chain > 9 ? 9 : chain; SND2CNT = 0x5180; SND2FREQ = 0x8000 | GEM_NOTES[k]; }
+}
 static void sfx_levelup(void) { jingle(J_LEVEL, 3, 5); }
 static void sfx_crate(void)   { jingle(J_CRATE, 4, 4); }
 static void sfx_buy(void)     { jingle(J_BUY, 3, 4); }
@@ -388,7 +395,16 @@ static const char *const up_desc[UP_N][5] = {
 static const char *up_line(int id, int lv) { return is_weapon(id) ? up_desc[id][lv > 4 ? 4 : lv] : up_desc[id][0]; }
 // Codex notes for weapons that combine with another
 static const char *dex_note(int id) {
-    return id == U_CRYO ? "FREEZES. CHAIN ZAP HITS 2X" : id == U_ZAP ? "FROZEN FOES TAKE 2X" : id == U_WAKE ? "HOTTER THE FASTER YOU GO" : 0;
+    switch (id) {
+    case U_MISSILE: return "IGNITES BURNING FOES";
+    case U_ORBIT:   return "SUPERCHARGES RAZOR DISCS";
+    case U_ZAP:     return "FROZEN FOES TAKE 2X";
+    case U_WAKE:    return "HOTTER FAST. MISSILES IGNITE";
+    case U_CRYO:    return "FREEZES. CHAIN ZAP HITS 2X";
+    case U_VORTEX:  return "PULLS MINES, +35% BLAST DMG";
+    case U_DISC:    return "ORBITERS SUPERCHARGE DISCS";
+    default: return 0;
+    }
 }
 // Weapon mastery: kills across all runs earn stars; each star adds 5% damage with that weapon.
 static const u32 MASTERY[5] = { 50, 250, 1000, 3000, 8000 };
@@ -400,8 +416,8 @@ static const char *const dex_ename[11] = { "ASTEROID", "IRON ROCK", "SPLITTER", 
     "DART", "TURRET", "MOTHERSHIP", "HIVE QUEEN", "DREADNOUGHT" };
 static const char *const dex_edesc[11] = { "DRIFTS DOWN, BREAKS ON IMPACT", "ARMORED, SHRUGS OFF RAMS",
     "BREAKS INTO TWO SHARDS", "FAST FRAGMENT OF A SPLITTER", "HUNTS YOUR SHIP", "ITS SHIELD SOAKS DAMAGE",
-    "IMMUNE SPINNING IN, CHARGES", "FIRES AIMED BULLETS", "BOSS. BULLET WALLS", "BOSS. GUARDS AND BLINKS", "FINAL BOSS AT 6:00" };
-// Weapon evolutions: a maxed weapon plus its partner passive at level 3+ can evolve from a supply crate.
+    "IMMUNE SPINNING IN, CHARGES", "FIRES AIMED BULLETS", "BOSS. BULLET WALLS", "BOSS. GUARDS AND BLINKS", "FINAL BOSS AT 4:30" };
+// Weapon evolutions: a maxed weapon plus its partner passive at level 2+ can evolve from a supply crate.
 typedef struct { const char *name; u8 base, pass; const char *desc; } Evo;
 static const Evo EVOS[12] = {
     { "PULSE LASER", 0, 7, "PIERCING BEAMS" }, { "SWARM", 1, 6, "FIVE MISSILES, FAST" },
@@ -419,8 +435,8 @@ static const char *const meta_desc[META_N] = {
     "+1 STARTING HP", "+10% DAMAGE", "+6% MOVE SPEED", "+15% PICKUP RANGE", "+8% XP", "+15% SCRAP",
     "+1 REROLL PER RUN", "+1 BANISH PER RUN", "SKIP PICKS FOR SCRAP", "START WITH +1 UPGRADE" };
 static const u16 meta_cost[META_N][5] = {
-    { 60, 150, 300 }, { 40, 80, 140, 220, 320 }, { 30, 60, 110, 180, 270 }, { 30, 60, 110, 180, 270 },
-    { 40, 90, 160, 250, 360 }, { 50, 100, 170, 260, 380 }, { 80, 200, 400 }, { 100, 220, 400 }, { 60 }, { 150, 450 } };
+    { 100, 280, 650 }, { 75, 175, 350, 650, 1100 }, { 60, 140, 280, 500, 850 }, { 60, 140, 280, 500, 850 },
+    { 80, 190, 380, 700, 1200 }, { 100, 240, 480, 850, 1400 }, { 150, 400, 900 }, { 180, 450, 950 }, { 120 }, { 300, 950 } };
 static const u8 meta_max[META_N] = { 3, 5, 5, 5, 5, 5, 3, 3, 1, 2 };
 // Ships: each starts with a different weapon and stats. Locked ones open through missions.
 typedef struct { const char *name, *desc; u8 start; s8 hp; s16 spd, dmg, mag; s8 unlock; } Ship;
@@ -433,24 +449,24 @@ static const Ship SHIPS[4] = {
 typedef struct { const char *name, *desc; u16 dur; } Ult;
 static const Ult ULTS[4] = {
     { "OVERDRIVE", "2X FIRE RATE, +50% DMG", 360 }, { "BULWARK", "INVULNERABLE SHIELD", 300 },
-    { "STORM", "LIGHTNING EVERYWHERE", 180 }, { "BARRAGE", "16 HOMING MISSILES", 30 },
+    { "STORM", "LIGHTNING EVERYWHERE", 180 }, { "BARRAGE", "24 SPLASH MISSILES", 60 },
 };
 // Missions: checked during and after each run. Rewards are scrap or a ship.
 typedef struct { const char *name, *desc; u16 reward; s8 ship; } Mission;
 enum { MI_FIRST, MI_VETERAN, MI_HOLD, MI_SLAYER, MI_EVOLVED, MI_ARSENAL, MI_STREAK, MI_UNTOUCH, MI_EXTERMIN, MI_MARATHON,
        MI_ROLLER, MI_COLLECTOR, MI_VICTOR, MI_HARDENED, MI_BEYOND, MISSION_N };
 static const Mission MISSIONS[MISSION_N] = {
-    { "FIRST FLIGHT", "SURVIVE 1:00", 30, -1 }, { "VETERAN", "REACH LEVEL 10", 50, -1 },
+    { "FIRST FLIGHT", "SURVIVE 1:00", 20, -1 }, { "VETERAN", "REACH LEVEL 10", 30, -1 },
     { "HOLD THE LINE", "SURVIVE 3:00", 0, 1 }, { "GIANT SLAYER", "DESTROY A BOSS", 0, 2 },
-    { "EVOLVED", "EVOLVE A WEAPON", 0, 3 }, { "ARSENAL", "HOLD 4 WEAPONS", 60, -1 },
-    { "ON A ROLL", "50 KILL STREAK", 80, -1 }, { "UNTOUCHABLE", "BEAT A BOSS UNHIT", 150, -1 },
-    { "EXTERMINATOR", "500 KILLS IN A RUN", 100, -1 }, { "MARATHON", "SURVIVE 6:00", 200, -1 },
-    { "HIGH ROLLER", "SCORE 50000", 150, -1 }, { "COLLECTOR", "FIND 8 EVOLUTIONS", 300, -1 },
-    { "VICTORY", "DESTROY THE DREADNOUGHT", 300, -1 }, { "HARDENED", "WIN AT THREAT 5+", 500, -1 },
-    { "BEYOND", "SURVIVE 15:00", 400, -1 },
+    { "EVOLVED", "EVOLVE A WEAPON", 0, 3 }, { "ARSENAL", "HOLD 4 WEAPONS", 35, -1 },
+    { "ON A ROLL", "50 KILL STREAK", 45, -1 }, { "UNTOUCHABLE", "BEAT A BOSS UNHIT", 80, -1 },
+    { "EXTERMINATOR", "500 KILLS IN A RUN", 60, -1 }, { "MARATHON", "SURVIVE 4:30", 100, -1 },
+    { "HIGH ROLLER", "SCORE 50000", 80, -1 }, { "COLLECTOR", "FIND 8 EVOLUTIONS", 150, -1 },
+    { "VICTORY", "DESTROY THE DREADNOUGHT", 150, -1 }, { "HARDENED", "WIN AT THREAT 5+", 250, -1 },
+    { "BEYOND", "SURVIVE 15:00", 200, -1 },
 };
 static const char *const THREAT_MODS[11] = { "NORMAL DIFFICULTY", "ENEMIES +12% HP PER LEVEL", "ELITES TWICE AS COMMON",
-    "BOSSES EVERY 1:40", "ENEMY SHOTS 20% FASTER", "-1 STARTING HP", "NEW ENEMIES 1:00 SOONER", "ELITE MODIFIERS FROM 1:30",
+    "BOSSES EVERY 1:15", "ENEMY SHOTS 20% FASTER", "-1 STARTING HP", "NEW ENEMIES 0:45 SOONER", "ELITE MODIFIERS FROM 0:45",
     "REPAIRS HEAL 1 HP", "DREADNOUGHT +50% HP", "EVERYTHING 25% TOUGHER" };
 static const char *const RELIC_NAME[10] = { "VAMPIRIC CORE", "GLASS CANNON", "CHAIN REACTOR", "PHASE SHIFTER", "GRAVITY WELL",
     "HOT REACTOR", "SCRAP HOARD", "THORN PLATING", "LUCKY DICE", "SURGE CELL" };
@@ -468,8 +484,8 @@ static const u16 SECTOR_BG[EV_N] = { 0x0400, 0x0C02, 0x0C40, 0x0021, 0x0023, 0x0
 #define RISK_N 8
 static const char *const RISK_NAME[RISK_N] = { "BLOOD PACT", "HIGH STAKES", "SWARM CALL", "NO REPAIRS", "INVESTMENT",
     "HOT SHOTS", "SCRAP BET", "OVERHEAT" };
-static const char *const RISK_DESC[RISK_N] = { "-1 MAX HP, +25% DAMAGE", "FOES +25% HP, SCORE X1.5", "+40% FOES, +40% XP",
-    "NO REPAIR KITS, SCORE X2", "+2 LEVELS AFTER A BOSS", "FAST SHOTS, SCORE X1.5", "LOSE 1 HP, +50% SCRAP",
+static const char *const RISK_DESC[RISK_N] = { "-1 MAX HP, +25% DAMAGE", "FOE+25%HP +15%DMG X1.5", "+40% FOES, +40% XP",
+    "NO REPAIRS +2 MAXHP X2", "+2 LEVELS AFTER A BOSS", "FAST SHOT +15%SPD X1.5", "-1 HP +1 ROLL +50% SCRAP",
     "-20% COOLDOWN, FAST FOES" };
 enum { AF_NONE, AF_FAST, AF_ARMORED, AF_VOLATILE, AF_SPLITTING, AF_REFLECT };
 enum { PW_OVER, PW_VAC, PW_WARP, PW_BOMB };
@@ -523,8 +539,8 @@ static int ship_skin(int i) { int k = sv.skin[i]; return k < SKIN_N && skin_unlo
 #define MAX_BOLTS 14
 #define MAX_VORT 3
 #define MAX_BLASTS 16
-#define BOSS_EVERY (120 * 60)
-#define FINAL_AT (360 * 60)
+#define BOSS_EVERY (90 * 60)
+#define FINAL_AT (270 * 60)
 #define EVENT_LEN (25 * 60)
 #define DART_ENTER 50
 #define DART_TRACK 40
@@ -536,19 +552,19 @@ typedef struct {
     s16 t, slowT, frozenT, stopY;
     s32 x, y, vx, vy, hp, shield;
     s16 sx, sy, hx, hy, curl, nx, ny; u16 rot;      // darts: path and heading (rot in 1/256 of a 256-step turn)
-    u8 guard, ga;                                  // Hive Queen guard drone and its orbit angle
+    u8 guard, ga, grazed, burnT;                   // Hive Queen guard drone, graze flag, plasma burn timer
 } Enemy;
 typedef struct { u8 on, src, spr, nhit; s8 pierce; u8 hit[3]; u8 ang; s32 x, y, vx, vy, d; } Shot;   // ang: SPR_AIM heading
 // Missiles fly at a heading and can only turn a little each frame (a fixed turn radius).
 typedef struct { u8 on, tgen, recede, ult; u16 life; s32 x, y, ang, spd, best; int tgt; } Missile;
-typedef struct { u8 on, big; s32 x, y; } Gem;
+typedef struct { u8 on, big, pop; s32 x, y; } Gem;
 typedef struct { u8 on, t; s16 x, y; } Boom;
-typedef struct { u8 on; s32 x, y, vx, vy; } EBullet;   // x, y = centre
+typedef struct { u8 on, grazed; s32 x, y, vx, vy; } EBullet;   // x, y = centre
 typedef struct { u8 on, k; s16 t; s32 x, y; } Pickup;  // scrap, crates, caches, power-ups (top-left)
 typedef struct { u8 on; s16 x, y, t, life, r; s32 d; } Wake;
 typedef struct { u8 on, idx, gen, t; } Beam;
 typedef struct { u8 on, follow; s16 t, life; s32 x, y, tx, ty, R; } Vort;
-typedef struct { u8 on, spin; s16 b, t; s32 x, y, vx, vy; } Disc;
+typedef struct { u8 on, spin, charged; s16 b, t; s32 x, y, vx, vy; } Disc;
 typedef struct { u8 t; s16 x1, y1, x2, y2; } Bolt;
 typedef struct { u8 on; s16 t, life; s32 x, y, vx, vy, r, d; } Mine;
 typedef struct { s16 x, y, r; u8 src, freeze, hurts; s32 d; } Blast;
@@ -568,6 +584,8 @@ static struct Run {
     int sector, secBanner, vamp, ionFlash, evT, lastEv; u32 nextEv;   // sector = current random event (0 none)
     u8 risks; u8 norepair; int invest; s32 scoremul, riskhp, riskrate, riskspd, riskcd, ebnow;   // risk cards (8.8)
     u32 end_at; int endless_bosses;
+    int hitstop, dashT, dashCd, dashMaxCd, graze, grazeFlash, gemChain, gemChainT, lastWave;
+    s32 dashVx, dashVy; u32 nextWave; u8 earlyRelic;
     int boss_blink, boss_hx, boss_hy, boss_guards;   // Hive Queen: blink timer, home point, live guards
     int rerolls, banish;
     u32 wk[UP_N], ek[11];
@@ -631,6 +649,7 @@ static s32 enemy_spd(void) {   // 8.8
 }
 static int weapons_held(void) { int n = 0; for (int i = 0; i < 12; i++) if (R.L[WEAPONS[i]]) n++; return n; }
 static int streak_mul2(void) { return imin(8, 2 + R.streak / 25); }   // streak multiplier in halves
+static int flow_tier(void) { return R.streak >= 100 ? 2 : R.streak >= 50 ? 1 : 0; }
 static u32 pts(u32 base, int sm) { return (u32)((u64)base * (u32)sm / 2 * (u32)R.scoremul >> 8); }   // risk cards raise scoremul
 static void note(const char *s, int bank) { R.note[0] = 0; str_cat(R.note, s); R.note_t = 70; R.note_bank = bank; }
 
@@ -731,7 +750,7 @@ static void spawn_boom_t(int x, int y, int t) {
 static void spawn_boom(int x, int y) { spawn_boom_t(x, y, 16); }
 static void add_xp(int n);
 static void spawn_gem(s32 x, s32 y, int big) {
-    for (int i = 0; i < MAX_GEMS; i++) if (!R.gems[i].on) { Gem *g = &R.gems[i]; g->on = 1; g->big = (u8)big; g->x = x; g->y = y; return; }
+    for (int i = 0; i < MAX_GEMS; i++) if (!R.gems[i].on) { Gem *g = &R.gems[i]; g->on = 1; g->big = (u8)big; g->pop = 0; g->x = x; g->y = y; return; }
     add_xp(big ? 4 : 1);   // pool full: grant directly
 }
 static Pickup *spawn_pickup(Pickup *pool, int n, s32 x, s32 y) {
@@ -747,7 +766,7 @@ static void add_blast(int x, int y, int r, s32 d, int src, int freeze, int hurts
 static void fire_eb(int x, int y, int ang, int spd) {
     for (int i = 0; i < MAX_EB; i++) if (!R.eb[i].on) {
         EBullet *b = &R.eb[i];
-        b->on = 1; b->x = FP(x); b->y = FP(y);
+        b->on = 1; b->grazed = 0; b->x = FP(x); b->y = FP(y);
         b->vx = icos(ang) * spd >> 8; b->vy = isin(ang) * spd >> 8;
         return;
     }
@@ -766,16 +785,30 @@ static Enemy *new_enemy(int type, int size) {
     e->gen = (u8)(g + 1); e->on = 1; e->type = (u8)type; e->s = (u8)size; e->flip = (u8)rnd(4);
     return e;
 }
+// Pick a Dart hover/landing point at least 64 px away from the player so it never lands on top of you.
+static void pick_dart_hover(int pref_x, int pref_y, s16 *hx, s16 *hy) {
+    int pcx = (R.px >> 8) + 8, pcy = (R.py >> 8) + 8;
+    if (pref_x >= 0) {
+        int dx = pref_x + 8 - pcx, dy = pref_y + 8 - pcy;
+        if (dx * dx + dy * dy >= 64 * 64) { *hx = (s16)pref_x; *hy = (s16)pref_y; return; }
+    }
+    for (int i = 0; i < 12; i++) {
+        int x = 16 + rnd(W - 48), y = 16 + rnd(H * 35 / 100);
+        int dx = x + 8 - pcx, dy = y + 8 - pcy;
+        if (dx * dx + dy * dy >= 64 * 64) { *hx = (s16)x; *hy = (s16)y; return; }
+    }
+    *hx = (s16)(pcx < W / 2 ? W - 40 : 24); *hy = 20;
+}
 static Enemy *spawn_enemy(int force) {
-    int t = (int)secs(), r = rnd(100), te = t + (R.threat >= 6 ? 60 : 0);
+    int t = (int)secs(), r = rnd(100), te = t + (R.threat >= 6 ? 45 : 0);
     int type = E_ROCK;
     if (force >= 0) type = force;
-    else if (te >= 25 && r < 20 + imin(35, te / 6)) type = E_DRONE;
-    else if (te >= 40 && r >= 55 && r < 63) type = E_SPLIT;
-    else if (te >= 70 && r >= 63 && r < 70) type = E_SHIELD;
-    else if (te >= 90 && r >= 70 && r < 76) type = E_DART;
-    else if (te >= 150 && r >= 76 && r < 80 && count_type(E_TURRET) < 2) type = E_TURRET;
-    else if (te >= 60 && r >= 85) type = E_IRON;
+    else if (te >= 20 && r < 20 + imin(35, te / 5)) type = E_DRONE;
+    else if (te >= 35 && r >= 55 && r < 63) type = E_SPLIT;
+    else if (te >= 60 && r >= 63 && r < 70) type = E_SHIELD;
+    else if (te >= 75 && r >= 70 && r < 76) type = E_DART;
+    else if (te >= 115 && r >= 76 && r < 80 && count_type(E_TURRET) < 2) type = E_TURRET;
+    else if (te >= 50 && r >= 85) type = E_IRON;
     int has_elite = 0;
     for (int i = 0; i < BOSS_SLOT; i++) if (R.en[i].on && R.en[i].elite) has_elite = 1;
     Enemy *e = new_enemy(type, 16);
@@ -794,12 +827,12 @@ static Enemy *spawn_enemy(int force) {
             if (t >= 45 && rnd(100) < (R.threat >= 2 ? 10 : 5) && !has_elite) { e->elite = 1; hp = imax(14, hp * 7); }
         }
     } else if (type == E_DART) {
-        // Darts spin in along a curve to a hover point, turn to face the player, then charge in a straight line.
+        // Darts spin in along a curve to a hover point (clear of the player), turn to face, then charge.
         int side = rnd(10);
         e->sx = (s16)(side < 6 ? 16 + rnd(W - 48) : side < 8 ? -18 : W + 2);
         e->sy = (s16)(side < 6 ? -18 : 14 + rnd(H / 3));
         e->x = FP(e->sx); e->y = FP(e->sy);
-        e->hx = (s16)(16 + rnd(W - 48)); e->hy = (s16)(16 + rnd(H * 35 / 100));
+        pick_dart_hover(-1, -1, &e->hx, &e->hy);
         e->curl = (s16)((rnd(2) ? 1 : -1) * (24 + rnd(20)));
         int dx = e->hx - e->sx, dy = e->hy - e->sy, len = (int)isqrt((u32)(dx * dx + dy * dy));
         if (len < 1) len = 1;
@@ -815,8 +848,8 @@ static Enemy *spawn_enemy(int force) {
         int k = enemy_spd(); e->vx = e->vx * k >> 8; e->vy = e->vy * k >> 8;
     }
     s32 hp8 = hp * 256;
-    // Elite modifiers: from 3:00 (1:30 at threat 7+), some enemies roll a trait shown by a coloured ring.
-    int affT = R.threat >= 7 ? 90 : 180;
+    // Elite modifiers: from 1:30 (0:45 at threat 7+), some enemies roll a trait shown by a coloured ring.
+    int affT = R.threat >= 7 ? 45 : 90;
     if (!e->elite && t >= affT && rnd(100) < imin(25, 8 + (t - affT) / 24)) {
         e->affix = (u8)(1 + rnd(5));
         hp8 = e->affix == AF_ARMORED ? hp8 * 5 / 2 : hp8 * 13 / 10;
@@ -825,6 +858,59 @@ static Enemy *spawn_enemy(int force) {
     e->hp = (s32)((s64)hp8 * hp_scale() >> 8);
     e->shield = sh * hp_scale();
     return e;
+}
+// Curated mini-wave formations between bosses so the 4:30 run has rhythmic spikes.
+static void spawn_wave(void) {
+    int t = (int)secs(), has_elite = 0;
+    for (int i = 0; i < BOSS_SLOT; i++) if (R.en[i].on && R.en[i].elite) has_elite = 1;
+    int avail[4], na = 0;
+    avail[na++] = 0; avail[na++] = 1;
+    if (t >= 80) avail[na++] = 2;
+    if (t >= 65 && !has_elite) avail[na++] = 3;
+    int k;
+    do k = avail[rnd(na)]; while (na > 1 && k == R.lastWave);
+    R.lastWave = k;
+    if (k == 0) {   // Drone V-chevron across the top
+        int cx = clamp((R.px >> 8) + 8, 52, W - 52);
+        for (int i = -2; i <= 2; i++) {
+            Enemy *e = spawn_enemy(E_DRONE);
+            if (e) { e->elite = 0; e->x = FP(clamp(cx + i * 20 - 8, 4, W - 20)); e->y = FP(-16 - iabs(i) * 12); }
+        }
+        note("DRONE SQUADRON", C_YELLOW);
+    } else if (k == 1) {   // Asteroid wall with a guaranteed navigable gap
+        int cols = 7, gap = 1 + rnd(cols - 2), step = W / cols;
+        for (int i = 0; i < cols; i++) {
+            if (i == gap || i == gap + 1) continue;
+            Enemy *e = spawn_enemy(i % 3 == 0 ? E_SPLIT : E_ROCK);
+            if (e) { e->x = FP(i * step + (step - 16) / 2); e->y = FP(-16 - (i & 1) * 8); e->vx = 0; e->vy = (166 + imin(128, t / 3)) * enemy_spd() >> 8; }
+        }
+        note("ASTEROID WALL", C_ORANGE);
+    } else if (k == 2) {   // Simultaneous Dart ambush from both flanks
+        int n = t >= 200 ? 4 : 3;
+        for (int i = 0; i < n; i++) {
+            Enemy *e = spawn_enemy(E_DART);
+            if (e) {
+                e->sx = (s16)(i & 1 ? W + 2 : -18); e->sy = (s16)(14 + i * 14);
+                e->x = FP(e->sx); e->y = FP(e->sy);
+                pick_dart_hover(22 + (W - 60) * (i * 2 + 1) / (n * 2), 16 + (i & 1) * 22, &e->hx, &e->hy);
+                int dx = e->hx - e->sx, dy = e->hy - e->sy, len = (int)isqrt((u32)(dx * dx + dy * dy));
+                if (len < 1) len = 1;
+                e->nx = (s16)(-dy * 256 / len); e->ny = (s16)(dx * 256 / len);
+            }
+        }
+        note("DART AMBUSH", C_RED);
+    } else {   // Escort convoy: 1 Elite Drone flanked by 2 Shield Drones
+        Enemy *lead = spawn_enemy(E_DRONE);
+        if (lead) {
+            lead->elite = 1; lead->hp = (s32)((s64)imax(16, (2 + t / 70) * 7) * 256 * hp_scale() >> 8);
+            lead->x = FP(W / 2 - 8); lead->y = FP(-18);
+            for (int d = -1; d <= 1; d += 2) {
+                Enemy *g = spawn_enemy(E_SHIELD);
+                if (g) { g->x = FP(W / 2 - 8 + d * 24); g->y = FP(-28); }
+            }
+        }
+        note("ELITE CONVOY", C_GOLD);
+    }
 }
 // Which boss comes next: Mothership and Hive Queen take turns; in endless every third boss is another Dreadnought.
 static int next_boss_kind(void) { return R.endless && R.endless_bosses % 3 == 2 ? K_DREAD : R.bossesSpawned % 2 ? K_HIVE : K_MOTHER; }
@@ -849,8 +935,7 @@ static void spawn_final(void) {
     Enemy *e = &R.en[BOSS_SLOT];
     u8 g = e->gen; memset(e, 0, sizeof *e);
     R.final_spawned = 1; R.boss_kind = K_DREAD; R.boss_ph = 1; R.boss_blink = 0; R.boss_guards = 0;
-    R.boss_maxhp = 4500 * R.diff * (R.threat >= 9 ? 3 : 2) / 2;
-    if (R.endless) R.boss_maxhp = (s32)imin64((s64)R.boss_maxhp * hp_scale() / R.diff, 1000000000);
+    R.boss_maxhp = (s32)imin64((s64)8500 * hp_scale() * (R.threat >= 9 ? 3 : 2) / 2, 1000000000);
     e->on = 1; e->type = E_BOSS; e->gen = (u8)(g + 1); e->s = 48;
     e->x = FP(W / 2 - 24); e->y = FP(-50); e->hp = R.boss_maxhp;
     R.boss_t = 0; R.boss_t0 = -1; R.bossHit = 0; hud_dirty = 1;
@@ -866,24 +951,29 @@ static void update_boss(Enemy *e) {
     int t = ++R.boss_t;
     if (R.boss_kind == K_DREAD) {
         if (R.boss_t0 < 0) { if (e->y < FP(10)) { e->y += 102; return; } R.boss_t0 = t; }
-        e->x = FP(W / 2 - 24) + isin(((t - R.boss_t0) * 70) >> 8) * 90;
         s32 f = e->hp * 100 / R.boss_maxhp;
         int ph = f > 66 ? 1 : f > 33 ? 2 : 3;
-        if (ph != R.boss_ph) { R.boss_ph = ph; R.shake = 16; e->flash = 12; sfx_warn(); hud_dirty = 1; }
+        if (ph != R.boss_ph) { R.boss_ph = ph; R.shake = 18; R.hitstop = imax(R.hitstop, 3); e->flash = 16; sfx_warn(); hud_dirty = 1; }
+        e->x = FP(W / 2 - 24) + isin(((t - R.boss_t0) * (ph == 3 ? 91 : 75)) >> 8) * 90;
         int x = ecx(e), y = ecy(e) + 10;
-        if (t % (ph == 3 ? 70 : 90) == 0) {
-            int n = ph == 3 ? 20 : 16, a0 = (t * 1630) >> 8;
-            for (int k = 0; k < n; k++) fire_eb(x, y, a0 + k * 256 / n, 256);
+        int ring_cd = ph == 3 ? 58 : ph == 2 ? 70 : 80;
+        if (t % ring_cd == 0) {
+            int n = ph == 3 ? 24 : ph == 2 ? 20 : 18, dir = ph == 3 && ((t / 58) & 1) ? -1 : 1;
+            int a0 = dir * ((t * 1860) >> 8);
+            for (int k = 0; k < n; k++) fire_eb(x, y, a0 + k * 256 / n, 282);
         }
-        if (t % (ph == 1 ? 50 : ph == 2 ? 40 : 30) == 0) {
-            static const s8 S5[5] = { -12, -6, 0, 6, 12 }, S3[3] = { -8, 0, 8 };
-            if (ph == 1) aimed_shot(x, y, 461, S5, 5); else aimed_shot(x, y, 461, S3, 3);
+        if (t % (ph == 1 ? 45 : ph == 2 ? 36 : 26) == 0) {
+            static const s8 S5[5] = { -13, -6, 0, 6, 13 };
+            aimed_shot(x, y, ph == 1 ? 512 : ph == 2 ? 538 : 576, S5, 5);
         }
-        if (ph >= 2 && (ph == 3 ? t % 150 < 110 : t % 180 < 100) && t % (ph == 3 ? 7 : 6) == 0) {
-            int a = (t * 730) >> 8;
-            for (int k = 0; k < 3; k++) fire_eb(x, y - 8, a + k * 256 / 3, 256);
+        if (ph >= 2 && (ph == 3 ? t % 140 < 110 : t % 170 < 100) && t % 6 == 0) {
+            int arms = ph == 3 ? 4 : 3, a = (t * 835) >> 8;
+            for (int k = 0; k < arms; k++) fire_eb(x, y - 8, a + k * 256 / arms, 269);
         }
-        if (ph >= 2 && t % (ph == 3 ? 180 : 240) == 0) { spawn_enemy(E_DART); spawn_enemy(E_DART); }
+        if (ph >= 2 && t % (ph == 3 ? 150 : 200) == 0) {
+            spawn_enemy(E_DART); spawn_enemy(E_DART);
+            if (ph == 2) spawn_enemy(E_SHIELD);
+        }
         return;
     }
     // sway is timed from arrival, so the boss starts it from the centre instead of jumping sideways
@@ -944,7 +1034,7 @@ static int mission_met(int m) {
     case MI_STREAK: return R.bestStreak >= 50;
     case MI_UNTOUCH: return R.cleanBoss;
     case MI_EXTERMIN: return R.kills >= 500;
-    case MI_MARATHON: return s >= 360;
+    case MI_MARATHON: return s >= 270;
     case MI_ROLLER: return R.score >= 50000;
     case MI_COLLECTOR: return popcount(sv.evos) >= 8;
     case MI_VICTOR: return R.won;
@@ -964,7 +1054,18 @@ static void check_missions(void) {
 }
 static void add_ult(int n) {
     if (R.ultT > 0) return;
-    R.ult = imin(1000, R.ult + (has_relic(9) ? n * 3 / 2 : n));
+    int fl = flow_tier();
+    int v = has_relic(9) ? n * 3 / 2 : n;
+    if (fl == 2) v = v * 7 / 5; else if (fl == 1) v = v * 6 / 5;
+    R.ult = imin(1000, R.ult + v);
+}
+static void on_graze(int big) {
+    R.graze++; R.grazeFlash = 8;
+    add_ult(big ? 60 : 25);
+    R.score += pts(big ? 75 : 25, streak_mul2());
+    sfx_graze();
+    if (big || R.graze % 10 == 0) note(big ? "DART GRAZE!" : "GRAZE!", C_CYAN);
+    hud_dirty = 1;
 }
 static void add_relic(int k) {
     R.relics[R.nrel++] = (u8)k; R.has |= (u16)(1 << k);
@@ -994,7 +1095,7 @@ static void kill_enemy(Enemy *e, int src) {
         for (int i = 0; i < 20; i++) spawn_gem(FP(ex + rnd(40)), FP(ey + rnd(40)), 1);
         for (int i = 0; i < 20; i++) spawn_pickup(R.bits, MAX_BITS, FP(ex + rnd(40)), FP(ey + rnd(40)));
         spawn_pickup(R.caches, MAX_CACHES, FP(ex + 16), FP(ey + 16));
-        R.score += pts(10000, sm); R.shake = 40; R.bossKills++;
+        R.score += pts(10000, sm); R.shake = 40; R.hitstop = 5; R.bossKills++;
         memset(R.eb, 0, sizeof R.eb);
         if (!R.bossHit) R.cleanBoss = 1;
         R.won = 1; R.victoryT = 120; R.pending += R.invest; R.invest = 0;
@@ -1011,13 +1112,13 @@ static void kill_enemy(Enemy *e, int src) {
         for (int i = 0; i < 15; i++) spawn_pickup(R.bits, MAX_BITS, FP(ex + rnd(28)), FP(ey + rnd(28)));
         spawn_pickup(R.crates, MAX_CRATES, FP(ex + 8), FP(ey + 8));
         spawn_pickup(R.caches, MAX_CACHES, FP(ex + 8), FP(ey + 20));
-        R.score += pts(1000, sm); R.shake = 26; R.bossKills++;
+        R.score += pts(1000, sm); R.shake = 26; R.hitstop = 5; R.bossKills++;
         memset(R.eb, 0, sizeof R.eb);
         if (!R.bossHit) R.cleanBoss = 1;
         if (has_relic(8)) R.rerolls++;
         if (R.invest) { R.pending += R.invest; R.invest = 0; note("INVESTMENT PAYS OFF", C_CYAN); }
         R.boss_guards = 0; R.boss_blink = 0;
-        // Main run: bosses keep to their slots (2:00, 4:00) but come at least 45 s apart; endless: one every 1:30 after a kill.
+        // Main run: bosses keep to their slots (1:30, 3:00) but come at least 45 s apart; endless: one every 1:30 after a kill.
         R.next_boss = R.endless ? R.frames + R.boss_every : (u32)imax((int)R.frames + 45 * 60, (R.bossesSpawned + 1) * (int)R.boss_every);
         sfx_bossdie();
         return;
@@ -1030,8 +1131,9 @@ static void kill_enemy(Enemy *e, int src) {
     if (e->elite) {
         spawn_pickup(R.crates, MAX_CRATES, e->x, e->y);
         for (int i = 0; i < 5; i++) spawn_pickup(R.bits, MAX_BITS, FP(ex + rnd(14)), FP(ey + rnd(14)));
-        R.shake = imax(R.shake, 8);
-        if (rnd(100) < 5 && R.nrel < 6) spawn_pickup(R.caches, MAX_CACHES, FP(ex + 6), FP(ey - 10));   // relics stay rare
+        R.shake = imax(R.shake, 8); R.hitstop = imax(R.hitstop, 2);
+        int first_rel = !R.earlyRelic && R.nrel == 0;
+        if ((first_rel || rnd(100) < 8) && R.nrel < 6) { spawn_pickup(R.caches, MAX_CACHES, FP(ex + 6), FP(ey - 10)); R.earlyRelic = 1; }
     } else if (rnd(100) < SCRAP_CHANCE[e->type]) spawn_pickup(R.bits, MAX_BITS, FP(cx - 4), FP(cy - 4));
     if (e->type == E_SPLIT || (e->affix == AF_SPLITTING && e->type != E_SHARD)) for (int d = -1; d <= 1; d += 2) {
         Enemy *s = new_enemy(E_SHARD, 8);
@@ -1042,7 +1144,7 @@ static void kill_enemy(Enemy *e, int src) {
     }
     if (e->affix == AF_VOLATILE) add_blast(cx, cy, 30, 0, SRC_RAM, 0, 1);
     if (has_relic(2) && rnd(100) < 25) add_blast(cx, cy, 24, F8(6), SRC_RELIC, 0, 0);
-    if (secs() >= 180 && !R.powerup.on && (rnd(1000) < 6 || (e->elite && rnd(100) < 30))) {
+    if (secs() >= 60 && !R.powerup.on && (rnd(1000) < 8 || (e->elite && rnd(100) < 35))) {
         Pickup *p = &R.powerup; p->on = 1; p->x = FP(cx - 4); p->y = FP(cy - 4); p->k = (u8)rnd(4); p->t = 0;
     }
     u32 pts_ = e->elite ? 200 : POINTS[e->type];
@@ -1056,6 +1158,13 @@ IWRAM_CODE static void damage(Enemy *e, s32 d, int src) {
     s32 dealt = d * R.dmgnow >> 8;
     if (src < UP_N) dealt = dealt * R.mb[src] >> 8;
     if (e->frozenT > 0) { if (src == U_ZAP) dealt *= 2; else if (R.L[U_CRYO] >= 5) dealt = dealt * 5 >> 2; }
+    if (src == U_MINES || src == U_NOVA) {
+        int ex = ecx(e), ey = ecy(e);
+        for (int i = 0; i < MAX_VORT; i++) if (R.vort[i].on) {
+            int dx = ex - (R.vort[i].x >> 8), dy = ey - (R.vort[i].y >> 8), rr = R.vort[i].R >> 8;
+            if (dx * dx + dy * dy < rr * rr) { dealt = dealt * 346 >> 8; break; }
+        }
+    }
     if (e->type == E_BOSS && R.boss_kind == K_HIVE && R.boss_guards) dealt = dealt * 154 >> 8;   // brood shield
     if (e->affix == AF_REFLECT && (src == U_BLASTER || src == U_REAR || src == U_WING) && rnd(100) < 15)
         aimed_shot(ecx(e), ecy(e), 410, SPREAD1, 1);
@@ -1195,13 +1304,14 @@ static void update_weapons(void) {
         }
         sfx_shot();
     }
-    // Missiles (evolve into Swarm)
+    // Missiles (evolve into Swarm): finite fuel lifespan scaled by Fuel Cell (dur)
     int ml = R.L[U_MISSILE];
     if (ml && --R.cdM <= 0) {
-        int sw = R.evo[1];
-        R.cdM = cd_scale(sw ? 32 : ml >= 2 ? 55 : 80);
+        int sw = R.evo[1], life = (int)(75 * dur() >> 8);
+        R.cdM = cd_scale(sw ? 42 : ml >= 2 ? 55 : 80);
         int count = sw ? 5 : ml >= 5 ? 3 : ml >= 3 ? 2 : 1, step = sw ? 14 : 20;
-        for (int i = 0; i < count; i++) fire_missile(sx + 8, sy + 4, 192 + (count == 1 ? 0 : (i * 2 - (count - 1)) * step), 384, 200, 0);
+        for (int i = 0; i < count; i++) fire_missile(sx + 8, sy + 4, 192 + (count == 1 ? 0 : (i * 2 - (count - 1)) * step), 384, life, 0);
+        sfx_missile();
     }
     // Nova (evolves into Supernova)
     int nl = R.L[U_NOVA];
@@ -1271,7 +1381,7 @@ static void update_weapons(void) {
     int moved = ilen(R.px - R.lpx, R.py - R.lpy);   // 8.8 px this frame
     R.lpx = R.px; R.lpy = R.py;
     int pw = R.L[U_WAKE];
-    if (pw && R.frames % 5 == 0) {
+    if (pw && (R.frames % 5 == 0 || R.dashT > 0)) {
         int sw = R.evo[8];
         for (int i = 0; i < MAX_WAKE; i++) if (!R.wake[i].on) {
             Wake *p = &R.wake[i];
@@ -1293,7 +1403,7 @@ static void update_weapons(void) {
         for (int i = 0; i < MAX_WAKE; i++) if (R.wake[i].on) {
             Wake *p = &R.wake[i];
             int rr = p->r + e->s / 2, dx = ex - p->x, dy = ey - p->y;
-            if (dx * dx + dy * dy < rr * rr) { e->wakecd = R.evo[8] ? 10 : 15; damage(e, p->d, U_WAKE); break; }
+            if (dx * dx + dy * dy < rr * rr) { e->wakecd = R.evo[8] ? 10 : 15; e->burnT = 120; damage(e, p->d, U_WAKE); break; }
         }
     }
     // Cryo Beam (evolves into Absolute Zero): slows, stacks into a freeze
@@ -1377,6 +1487,12 @@ static void update_weapons(void) {
             int dx = (b->x >> 8) - vx, dy = (b->y >> 8) - vy;
             if (dx * dx + dy * dy < Rr * Rr) { b->x -= (b->vx * R.ebspd >> 8) / 2; b->y -= (b->vy * R.ebspd >> 8) / 2; }
         }
+        // Vortex pulls armed Mines into its core
+        for (int k = 0; k < MAX_MINES; k++) if (R.mines[k].on && R.mines[k].t > 12) {
+            Mine *m = &R.mines[k];
+            int dx = vx - (m->x >> 8), dy = vy - (m->y >> 8), d = ilen(dx, dy);
+            if (d < Rr && d > 4) { m->x += dx * 282 / d; m->y += dy * 282 / d; }
+        }
         if (v->life >= 0 && v->t >= v->life) {
             v->on = 0;
             if (vl >= 5) { add_blast(vx, vy, Rr * 6 / 10, F8(10), U_VORTEX, 0, 0); R.shake = imax(R.shake, 4); sfx_boom(); }
@@ -1400,18 +1516,23 @@ static void update_weapons(void) {
                 break;
             }
         }
+        int oxD[6], oyD[6], norbD = orb_count();
+        for (int i = 0; i < norbD; i++) orb_pos(i, &oxD[i], &oyD[i]);
         for (int i = 0; i < 3; i++) if (R.discs[i].on) {
             Disc *c = &R.discs[i];
-            c->t++; c->spin++;
+            c->t++; c->spin += c->charged ? 2 : 1;
+            if (c->charged) c->charged--;
+            for (int q = 0; q < norbD; q++) if (iabs(oxD[q] + 4 - (c->x >> 8)) < 11 && iabs(oyD[q] + 4 - (c->y >> 8)) < 11) { c->charged = 90; break; }
+            s32 cspd = c->charged ? spd * 135 / 100 : spd, cdd = c->charged ? dd * 140 / 100 : dd;
             if (c->b >= 0 && bounces < 0) c->b = -1;   // upgraded mid-flight
             int back = ss && c->t % 180 > 150;         // Sawstorm discs fly home, slicing through everything
             if (back) {
                 int dx = pcx - (c->x >> 8), dy = pcy - (c->y >> 8), d = imax(1, ilen(dx, dy));
-                c->vx = dx * spd * 6 / 5 / d; c->vy = dy * spd * 6 / 5 / d;
-                if (d < 10) { int a = 192 + rnd(66) - 33; c->vx = icos(a) * spd >> 8; c->vy = isin(a) * spd >> 8; c->t = 0; }
+                c->vx = dx * cspd * 6 / 5 / d; c->vy = dy * cspd * 6 / 5 / d;
+                if (d < 10) { int a = 192 + rnd(66) - 33; c->vx = icos(a) * cspd >> 8; c->vy = isin(a) * cspd >> 8; c->t = 0; }
             } else {
                 int v = imax(1, ilen(c->vx, c->vy));
-                c->vx = c->vx * spd / v; c->vy = c->vy * spd / v;
+                c->vx = c->vx * cspd / v; c->vy = c->vy * cspd / v;
             }
             c->x += c->vx; c->y += c->vy;
             int x = c->x >> 8, y = c->y >> 8;
@@ -1429,10 +1550,10 @@ static void update_weapons(void) {
                 int h = e->s / 2 + 5;
                 if (iabs(ecx(e) - x) < h && iabs(ecy(e) - y) < h) {
                     e->disccd = 12;
-                    damage(e, dd, U_DISC);
+                    damage(e, cdd, U_DISC);
                     if (!back && c->b != 0) {
                         int dx = x - ecx(e), dy = y - ecy(e), d = imax(1, ilen(dx, dy));
-                        c->vx = dx * spd / d; c->vy = dy * spd / d;
+                        c->vx = dx * cspd / d; c->vy = dy * cspd / d;
                         if (c->b > 0) c->b--;
                     }
                     break;
@@ -1498,8 +1619,14 @@ IWRAM_CODE static void update_projectiles(void) {
         for (int j = 0; j < nb; j++) {
             int ex = hb_x[j], ey = hb_y[j], es = hb_s[j], k = hb_i[j];
             if (mx > ex - 1 && mx < ex + es + 1 && my > ey - 1 && my < ey + es + 1 && R.en[k].on) {
-                m->on = 0; spawn_boom_t(mx - 8, my - 8, 12);
-                damage(&R.en[k], m->ult ? F8(10) : mdmg, m->ult ? SRC_ULT : U_MISSILE); break;
+                m->on = 0; spawn_boom_t(mx - 8, my - 8, 12); sfx_mhit();
+                s32 udmg = F8(10 + R.lv * 4 / 5);
+                if (R.en[k].burnT > 0) {
+                    R.en[k].burnT = 0;
+                    add_blast(ecx(&R.en[k]), ecy(&R.en[k]), 24 * amp() >> 8, F8(5), U_MISSILE, 0, 0);
+                }
+                if (m->ult) add_blast(mx, my, 22 * amp() >> 8, udmg * 11 / 20, SRC_ULT, 0, 0);
+                damage(&R.en[k], m->ult ? udmg : mdmg, m->ult ? SRC_ULT : U_MISSILE); break;
             }
         }
     }
@@ -1524,7 +1651,7 @@ static void hurt_player(void) {
     if (has_relic(3) && rnd(100) < 10) { R.inv = 40; note("DODGE", C_CYAN); return; }
     if (has_relic(7)) add_blast((R.px >> 8) + 8, (R.py >> 8) + 8, 44, F8(20), SRC_RELIC, 0, 0);
     R.hp -= end_frames() >= 8 * 3600 ? 2 : 1;   // deep in endless, hits cost 2 HP
-    R.inv = has_relic(3) ? 150 : 75; R.shake = 10; hud_dirty = 1; sfx_hurt();
+    R.inv = has_relic(3) ? 150 : 75; R.shake = 10; R.hitstop = 3; hud_dirty = 1; sfx_hurt();
     R.streak = 0;
     if (R.en[BOSS_SLOT].on) R.bossHit = 1;
     if (R.hp <= 0) end_run();
@@ -1543,6 +1670,7 @@ IWRAM_CODE static void update_enemies(int frozen) {
         if (e->hitcd) e->hitcd--;
         if (e->ultcd) e->ultcd--;
         if (e->disccd) e->disccd--;
+        if (e->burnT) e->burnT--;
         if (e->slowT > 0) e->slowT--;
         s32 sk = e->slowT > 0 ? e->slowk : 256;
         if (frozen) {}
@@ -1601,16 +1729,18 @@ IWRAM_CODE static void update_enemies(int frozen) {
             if (iabs(ox[k] + 4 - ex) < 3 + h && iabs(oy[k] + 4 - ey) < 3 + h) { e->hitcd = 10; damage(e, odmg, U_ORBIT); break; }
         }
         if (!e->on) continue;
-        // player contact
-        if (!R.inv && R.hp > 0 && iabs(ex - pcx) < h + 3 && iabs(ey - pcy) < h + 3) {
+        // player contact (Darts spinning in do not hurt on contact; dashing Darts can be grazed)
+        if (!R.inv && R.hp > 0 && !(e->type == E_DART && e->phase == 0) && iabs(ex - pcx) < h + 3 && iabs(ey - pcy) < h + 3) {
             if (e->type == E_BOSS) damage(e, F8(10), SRC_RAM);
             else if (e->type == E_IRON || e->elite || e->type == E_TURRET || e->affix == AF_ARMORED) damage(e, F8(4), SRC_RAM);
             else if (!immune(e)) kill_enemy(e, SRC_RAM);
             hurt_player();
             if (R.hp <= 0) return;
+        } else if (e->type == E_DART && e->phase == 3 && !e->grazed && (!R.inv || R.dashT > 0) && iabs(ex - pcx) < 22 && iabs(ey - pcy) < 22) {
+            e->grazed = 1; on_graze(1);
         }
     }
-    // Enemy bullets (Aegis orbs block them)
+    // Enemy bullets (Aegis orbs block them; near-misses graze)
     for (int i = 0; i < MAX_EB; i++) if (R.eb[i].on) {
         EBullet *b = &R.eb[i];
         if (!frozen) { b->x += b->vx * R.ebnow >> 8; b->y += b->vy * R.ebnow >> 8; }
@@ -1624,6 +1754,8 @@ IWRAM_CODE static void update_enemies(int frozen) {
         if (!R.inv && iabs(bx - pcx) < 4 && iabs(by - pcy) < 4) {
             b->on = 0; hurt_player();
             if (R.hp <= 0) return;
+        } else if (!b->grazed && (!R.inv || R.dashT > 0) && iabs(bx - pcx) < 16 && iabs(by - pcy) < 16) {
+            b->grazed = 1; on_graze(0);
         }
     }
 }
@@ -1646,8 +1778,18 @@ static int update_pickups(void) {
     if (R.sector == 2) mr = mr * 45 / 100;   // Ion Storm
     for (int i = 0; i < MAX_GEMS; i++) if (R.gems[i].on) {
         Gem *g = &R.gems[i];
-        if (pull(&g->x, &g->y, 8, pcx, pcy, mr, vac)) { g->on = 0; add_xp(g->big ? 4 : 1); R.score += 2; sfx_gem(); }
-        else if (g->y > FP(H + 10)) g->on = 0;
+        int dx = pcx - (g->x >> 8) - 4, dy = pcy - (g->y >> 8) - 4;
+        if (vac || dx * dx + dy * dy < mr * mr) {
+            int d = imax(1, ilen(dx, dy));
+            if (!vac && g->pop == 0) g->pop = 5;   // 1..5: tiny 4-frame outward pop before zipping in
+            if (g->pop > 1) { g->pop--; g->x -= dx * 360 / d; g->y -= dy * 360 / d; }
+            else { int v = vac ? 7 * 256 : 1075; g->x += dx * v / d; g->y += dy * v / d; }
+        } else g->y += 41;
+        if (iabs(dx) < 11 && iabs(dy) < 11) {
+            g->on = 0; add_xp(g->big ? 4 : 1); R.score += 2;
+            if (R.gemChain < 9) R.gemChain++;
+            R.gemChainT = 22; sfx_gem(R.gemChain);
+        } else if (g->y > FP(H + 10)) g->on = 0;
     }
     for (int i = 0; i < MAX_BITS; i++) if (R.bits[i].on) {
         Pickup *b = &R.bits[i];
@@ -1676,7 +1818,7 @@ static int update_pickups(void) {
                     Enemy *e = &R.en[i];
                     if (e->on && (e->y >> 8) > -16 && (e->y >> 8) < H && (e->x >> 8) > -16 && (e->x >> 8) < W) damage(e, F8(30), SRC_BOMB);
                 }
-                memset(R.eb, 0, sizeof R.eb); R.shake = 18;
+                memset(R.eb, 0, sizeof R.eb); R.shake = 18; R.hitstop = imax(R.hitstop, 4);
                 for (int i = 0; i < 10; i++) spawn_boom_t(rnd(W) - 8, rnd(H) - 8, 10 + rnd(12));
             } else R.power[p->k] = POWER_DUR[p->k];
         }
@@ -1691,12 +1833,12 @@ static void take_risk(int k) {
     R.risks |= (u8)(1 << k); R.shake = imax(R.shake, 6);
     switch (k) {
     case 0: R.maxhp--; R.hp = imin(R.hp, R.maxhp); R.dmgmul = R.dmgmul * 5 / 4; break;
-    case 1: R.riskhp = R.riskhp * 5 / 4; R.scoremul = R.scoremul * 3 / 2; break;
+    case 1: R.riskhp = R.riskhp * 5 / 4; R.dmgmul = R.dmgmul * 23 / 20; R.scoremul = R.scoremul * 3 / 2; break;
     case 2: R.riskrate = R.riskrate * 7 / 5; R.xpmul = R.xpmul * 7 / 5; break;
-    case 3: R.norepair = 1; R.scoremul *= 2; break;
+    case 3: R.norepair = 1; if (!has_relic(1)) { R.maxhp += 2; R.hp += 2; } R.scoremul *= 2; break;
     case 4: R.invest += 2; break;
-    case 5: R.ebspd = R.ebspd * 5 / 4; R.scoremul = R.scoremul * 3 / 2; break;
-    case 6: R.hp--; R.scrapmul = R.scrapmul * 3 / 2; break;
+    case 5: R.ebspd = R.ebspd * 5 / 4; R.spdmul = R.spdmul * 23 / 20; R.scoremul = R.scoremul * 3 / 2; break;
+    case 6: R.hp--; R.rerolls++; R.scrapmul = R.scrapmul * 3 / 2; break;
     case 7: R.riskcd = R.riskcd * 4 / 5; R.riskspd = R.riskspd * 23 / 20; break;
     }
 }
@@ -1709,7 +1851,7 @@ static void roll_choices(void) {
     nchoice = 0;
     if (lu_mode == 1) {   // crate: an available evolution is always the first card
         for (int k = 0; k < 12; k++)
-            if (!R.evo[k] && R.L[EVOS[k].base] >= up_max(EVOS[k].base) && R.L[EVOS[k].pass] >= 3) { choice[nchoice++] = EVO + k; break; }
+            if (!R.evo[k] && R.L[EVOS[k].base] >= up_max(EVOS[k].base) && R.L[EVOS[k].pass] >= 2) { choice[nchoice++] = EVO + k; break; }
     }
     while (nchoice < 3 && n > 0) { int k = rnd(n); choice[nchoice++] = pool[k]; pool[k] = pool[--n]; }
     // From 1:00 a level-up sometimes swaps one card for a risk card; once upgrades run out, risks fill the gaps.
@@ -1720,11 +1862,24 @@ static void roll_choices(void) {
     if (!nchoice) choice[nchoice++] = RELIC_SKIP;
 }
 static int upgrades_left(void) {
-    int rp[RISK_N]; if (risk_pool(rp)) return 1;
+    int rp[RISK_N], n = risk_pool(rp);
     int full = weapons_held() >= MAX_WEAPONS;
-    for (int i = 0; i < 12; i++) { int id = WEAPONS[i]; if ((R.L[id] ? R.L[id] < up_max(id) : !full) && !R.banned[id]) return 1; }
-    for (int i = 0; i < 6; i++) { int id = PASSIVES[i]; if (R.L[id] < up_max(id) && !R.banned[id]) return 1; }
+    for (int i = 0; i < 12; i++) { int id = WEAPONS[i]; if ((R.L[id] ? R.L[id] < up_max(id) : !full) && !R.banned[id]) n++; }
+    for (int i = 0; i < 6; i++) { int id = PASSIVES[i]; if (R.L[id] < up_max(id) && !R.banned[id]) n++; }
+    return n;
+}
+static int crate_has_evo(void) {
+    for (int k = 0; k < 12; k++)
+        if (!R.evo[k] && R.L[EVOS[k].base] >= up_max(EVOS[k].base) && R.L[EVOS[k].pass] >= 2) return 1;
     return 0;
+}
+static int relics_left(void) {
+    int n = 0; for (int k = 0; k < 10; k++) if (!has_relic(k)) n++; return n;
+}
+static void grant_level_pts(void) {
+    u32 n = R.pending > 0 ? (u32)R.pending : 1;
+    R.score += (u32)((u64)250 * n * (u32)R.scoremul >> 8); R.pending = 0;
+    note("MAX LEVEL +250", C_CYAN); sfx_gem(4); hud_dirty = 1;
 }
 static int skip_scrap(void) { return 3 + R.lv / 4; }
 static int can_reroll(void) { return R.rerolls > 0 && lu_mode != 2; }
@@ -1738,12 +1893,12 @@ static int can_skip(void) { return sv.rank[M_SKIP] > 0 && lu_mode != 2; }
 static void draw_choices(void);
 static void open_levelup(int mode) {
     lu_mode = mode; lu_ban = 0;
-    if (mode == 2) {   // relic cache: two relics you don't have, or leave it
+    if (mode == 2) {   // relic cache: up to three relics you don't have (B leaves it for +300)
         int pool[10], n = 0;
         for (int k = 0; k < 10; k++) if (!has_relic(k)) pool[n++] = k;
         nchoice = 0;
-        while (nchoice < 2 && n > 0) { int k = rnd(n); choice[nchoice++] = RELIC + pool[k]; pool[k] = pool[--n]; }
-        choice[nchoice++] = RELIC_SKIP;
+        while (nchoice < 3 && n > 0) { int k = rnd(n); choice[nchoice++] = RELIC + pool[k]; pool[k] = pool[--n]; }
+        if (nchoice < 3) choice[nchoice++] = RELIC_SKIP;
         lu_title = "RELIC CACHE"; sfx_relic();
     } else {
         roll_choices();
@@ -1757,7 +1912,11 @@ static void open_levelup(int mode) {
 static void after_choice(void) {
     clear_rows(2, 18);
     hud_dirty = 1;
-    if (R.pending > 0) open_levelup(0); else state = ST_PLAY;
+    if (R.pending > 0) {
+        if (upgrades_left() > 1) { open_levelup(0); return; }
+        grant_level_pts();
+    }
+    state = ST_PLAY;
 }
 static void reroll(void) {
     if (!can_reroll()) { sfx_denied(); return; }
@@ -1820,21 +1979,23 @@ static void new_run(int ship) {
     R.scrapmul = (256 + 38 * sv.rank[M_SALVAGE]) * (4 + th) / 4;
     R.diff = 256 + 31 * th + (th >= 10 ? 64 : 0);
     R.ebspd = th >= 4 ? 307 : 256;
-    R.boss_every = th >= 3 ? 100 * 60 : BOSS_EVERY;
+    R.boss_every = th >= 3 ? 75 * 60 : BOSS_EVERY;
     R.next_boss = R.boss_every;
     R.rerolls = sv.rank[M_REROLL]; R.banish = sv.rank[M_BANISH];
     for (int i = 0; i < UP_N; i++) { R.starsAt[i] = (u8)stars_of(i); R.mb[i] = (s16)(256 + 13 * R.starsAt[i]); }
     R.cdmod = 256; R.dmgnow = R.dmgmul; R.cdVort = 90; R.spawn = 60;
     R.scoremul = R.riskhp = R.riskrate = R.riskspd = R.riskcd = 256; R.ebnow = R.ebspd;
-    R.nextEv = (u32)(50 + rnd(20)) * 60;
+    R.nextEv = (u32)(40 + rnd(15)) * 60;
+    R.nextWave = 35 * 60; R.lastWave = -1; R.dashMaxCd = 180; R.dashVy = -256;
     hud_dirty = 1;
     clear_rows(0, 19);
     run_track = (run_track + 1) % 3; mus_pos[2 + run_track] = 0;
 }
+static int over_sel;
 static void draw_over(void);
 static void end_run(void) {
     u32 s = secs();
-    state = ST_OVER; over_delay = 45;
+    state = ST_OVER; over_delay = 45; over_sel = 0;
     spawn_boom(R.px >> 8, R.py >> 8);
     check_missions();
     R.payout = (int)payout_for((u32)R.scrap, s, (u32)R.bossKills, R.scrapmul);
@@ -1860,10 +2021,28 @@ static void end_run(void) {
     hud_dirty = 1;
     draw_over();
 }
+static void trigger_dash(void) {
+    if (R.dashCd > 0 || R.dashT > 0) return;
+    s32 dx = 0, dy = 0;
+    if (held(KEY_LEFT)) dx -= 256;
+    if (held(KEY_RIGHT)) dx += 256;
+    if (held(KEY_UP)) dy -= 256;
+    if (held(KEY_DOWN)) dy += 256;
+    if (!dx && !dy) dy = -256;
+    else if (dx && dy) { dx = dx * 181 >> 8; dy = dy * 181 >> 8; }
+    R.dashVx = dx; R.dashVy = dy; R.dashT = 12;
+    R.dashMaxCd = imax(75, cd_scale(180)); R.dashCd = R.dashMaxCd;
+    R.inv = imax(R.inv, 16); R.shake = imax(R.shake, 3); sfx_boost(); hud_dirty = 1;
+}
+static void fire_barrage_salvo(void) {
+    int off = R.ultT < 45 ? 10 : 0, life = (int)(95 * dur() >> 8);
+    for (int i = 0; i < 12; i++) fire_missile((R.px >> 8) + 8, (R.py >> 8) + 8, (i * 256 / 12 + off) & 255, 560, life, 1);
+    sfx_missile();
+}
 static void trigger_ult(void) {
     if (R.ult < 1000 || R.ultT > 0) return;
     R.ult = 0; R.ultT = ULTS[R.ship].dur; R.ultBanner = 80; R.shake = imax(R.shake, 8); sfx_ult();
-    if (R.ship == 3) for (int i = 0; i < 16; i++) fire_missile((R.px >> 8) + 8, (R.py >> 8) + 8, i * 16, 512, 240, 1);
+    if (R.ship == 3) fire_barrage_salvo();
     hud_dirty = 1;
 }
 static void open_pause(void);
@@ -1871,13 +2050,23 @@ static void open_victory(void);
 
 volatile int dbg_spawn;   // test harness: spawn enemy type + 1
 static void update_play(void) {
+    if (R.hitstop > 0) { R.hitstop--; if (R.shake) R.shake--; return; }
     int sp = (384 + R.L[U_THRUST] * 64) * R.spdmul >> 8;   // 1.5 px/frame, +0.25 per level
+    if (R.dashCd > 0 && --R.dashCd == 0) hud_dirty = 1;
+    if (R.grazeFlash > 0) R.grazeFlash--;
+    if (R.gemChainT > 0 && --R.gemChainT == 0) R.gemChain = 0;
     s32 dx = 0, dy = 0;
-    if (held(KEY_LEFT)) dx -= sp;
-    if (held(KEY_RIGHT)) dx += sp;
-    if (held(KEY_UP)) dy -= sp;
-    if (held(KEY_DOWN)) dy += sp;
-    if (dx && dy) { dx = dx * 181 >> 8; dy = dy * 181 >> 8; }   // normalise diagonals
+    if (R.dashT > 0) {
+        if (--R.dashT == 0) hud_dirty = 1;
+        dx = (R.dashVx * sp >> 8) * 34 / 10;
+        dy = (R.dashVy * sp >> 8) * 34 / 10;
+    } else {
+        if (held(KEY_LEFT)) dx -= sp;
+        if (held(KEY_RIGHT)) dx += sp;
+        if (held(KEY_UP)) dy -= sp;
+        if (held(KEY_DOWN)) dy += sp;
+        if (dx && dy) { dx = dx * 181 >> 8; dy = dy * 181 >> 8; }   // normalise diagonals
+    }
     R.px = clamp(R.px + dx, 0, FP(W - 16)); R.py = clamp(R.py + dy, FP(10), FP(H - 24));
     if (R.inv) R.inv--;
     if (R.shake) R.shake--;
@@ -1887,11 +2076,12 @@ static void update_play(void) {
     if (R.frames % 60 == 0) hud_dirty = 1;
     if (R.frames % 30 == 0) check_missions();
     if (R.frames % 300 == 0) save_live(1);
-    // Modifiers for this frame: relics, power-ups and Overdrive.
-    int overdrive = R.ultT > 0 && R.ship == 0;
+    // Modifiers for this frame: relics, power-ups, Flow streak and Overdrive.
+    int overdrive = R.ultT > 0 && R.ship == 0, fl = flow_tier();
     R.cdmod = (has_relic(5) ? 218 : 256) * (R.power[PW_OVER] ? 128 : 256) >> 8;
     if (overdrive) R.cdmod >>= 1;
     if (R.sector == 4) R.cdmod = R.cdmod * 179 >> 8;   // Solar Wind
+    if (fl == 2) R.cdmod = R.cdmod * 218 >> 8; else if (fl == 1) R.cdmod = R.cdmod * 236 >> 8;
     R.cdmod = R.cdmod * R.riskcd >> 8;
     R.ebnow = R.endless ? R.ebspd * imin(410, 256 + (int)(13 * end_frames() / 3600)) >> 8 : R.ebspd;
     R.dmgnow = R.dmgmul * (has_relic(1) ? 2 : 1) * (overdrive ? 3 : 2) / 2;
@@ -1901,7 +2091,7 @@ static void update_play(void) {
     if (R.note_t) R.note_t--;
     if (R.victoryT && --R.victoryT == 0) { open_victory(); return; }
     // Random events: short, good or bad, never the same one twice in a row.
-    if (R.sector) { if (--R.evT <= 0) { R.sector = 0; R.nextEv = R.frames + (u32)(35 + rnd(21)) * 60; hud_dirty = 1; } }
+    if (R.sector) { if (--R.evT <= 0) { R.sector = 0; R.nextEv = R.frames + (u32)(25 + rnd(16)) * 60; hud_dirty = 1; } }
     else if (R.frames >= R.nextEv) {
         int k; do k = 1 + rnd(EV_N - 1); while (k == R.lastEv);
         R.sector = R.lastEv = k; R.evT = EVENT_LEN; R.secBanner = 220; sfx_warn();
@@ -1939,25 +2129,28 @@ static void update_play(void) {
                 add_bolt(ecx(e) + rnd(30) - 15, 0, ecx(e), ecy(e)); damage(e, F8(12), SRC_ULT);
             }
             sfx_zap();
+        } else if (R.ship == 3 && R.ultT == 30) {
+            fire_barrage_salvo();
         }
     }
-    // Bosses at 2:00 and 4:00, announced by a warning; Mothership and Hive Queen take turns.
+    // Bosses at 1:30 and 3:00, announced by a warning; Mothership and Hive Queen take turns.
     int boss = R.en[BOSS_SLOT].on;
-    if (!R.endless && !R.final_spawned) {   // the Dreadnought at 6:00; no regular boss in the 40 s before it
+    if (!R.endless && !R.final_spawned) {   // the Dreadnought at 4:30; no regular boss in the 35 s before it
         if (R.frames >= FINAL_AT && !boss && !R.warn) { R.warn = 180; R.warn_final = 1; R.next_boss = 0xFFFFFFFF; sfx_warn(); mus_pos[1] = 0; }
-        else if (R.next_boss != 0xFFFFFFFF && R.next_boss > FINAL_AT - 40 * 60) R.next_boss = 0xFFFFFFFF;
+        else if (R.next_boss != 0xFFFFFFFF && R.next_boss > FINAL_AT - 35 * 60) R.next_boss = 0xFFFFFFFF;
     }
     if (!boss && !R.warn && R.frames >= R.next_boss) { R.warn = 150; R.next_boss = 0xFFFFFFFF; sfx_warn(); mus_pos[1] = 0; }
     if (R.warn && --R.warn == 0) { if (R.warn_final) { R.warn_final = 0; spawn_final(); } else spawn_boss(); }
     if (R.warn && R.warn % 50 == 0) sfx_warn();
+    if (!boss && !R.warn && R.frames >= R.nextWave) { spawn_wave(); R.nextWave = R.frames + (u32)(30 + rnd(11)) * 60; }
     if (--R.spawn <= 0) {
         s32 rate = (256 + 13 * R.threat + (s32)(38 * end_frames() / 3600)) * R.riskrate >> 8;
-        int base = clamp(40 - (int)t / 6, 6, 40) + rnd(8);
+        int base = clamp(40 - (int)t * 2 / 9, 6, 40) + rnd(8);
         if (boss || R.warn) base = base * 22 / 10;
         R.spawn = imax(3, base * 256 / rate);
         spawn_enemy(-1);
-        if (t > 120 && rnd(3) == 0) spawn_enemy(-1);
-        if (t > 240 && rnd(3) == 0) spawn_enemy(-1);
+        if (t > 90 && rnd(3) == 0) spawn_enemy(-1);
+        if (t > 180 && rnd(3) == 0) spawn_enemy(-1);
     }
     update_weapons();
     update_projectiles();
@@ -1995,17 +2188,23 @@ static void update_play(void) {
         for (int j = i; j < R.nbanner - 1; j++) { R.banner_m[j] = R.banner_m[j + 1]; R.banner_t[j] = R.banner_t[j + 1]; }
         R.nbanner--; i--;
     }
-    if (got == 1) open_levelup(1);
-    else if (got == 2) open_levelup(2);
+    if (got == 1) {
+        if (crate_has_evo() || upgrades_left() > 1) open_levelup(1);
+        else { R.score += (u32)((u64)500 * (u32)R.scoremul >> 8); note("CRATE +500", C_CYAN); sfx_crate(); hud_dirty = 1; }
+    }
+    else if (got == 2) {
+        if (relics_left() > 0) open_levelup(2);
+        else { R.score += (u32)((u64)300 * (u32)R.scoremul >> 8); note("CACHE +300", C_CYAN); sfx_gem(4); hud_dirty = 1; }
+    }
     else if (R.pending > 0) {
-        if (upgrades_left()) open_levelup(0);
-        else {   // everything is maxed: take a small bonus without stopping the action
-            R.score += (u32)((u64)250 * (u32)R.pending * (u32)R.scoremul >> 8); R.pending = 0;
-            note("MAX LEVEL +250", C_CYAN); sfx_gem(); hud_dirty = 1;
-        }
+        if (upgrades_left() > 1) open_levelup(0);
+        else grant_level_pts();
     }
     else if (pressed(KEY_START)) open_pause();
-    else if (pressed(KEY_A) || pressed(KEY_R) || pressed(KEY_L)) trigger_ult();
+    else {
+        if (pressed(KEY_B)) trigger_dash();
+        if (pressed(KEY_A) || pressed(KEY_R) || pressed(KEY_L)) trigger_ult();
+    }
 }
 
 // ---------------------------------------------------------------- palettes
@@ -2042,7 +2241,12 @@ static int pause_rel_y;
 IWRAM_CODE static void draw_world(void) {
     int alive = state != ST_OVER;
     int sx = R.px >> 8, sy = R.py >> 8, pcx = sx + 8, pcy = sy + 8;
-    if (alive && !(R.inv && (tick & 4))) obj_add(sx, sy, S_SKIN + ship_skin(R.ship) * 4, 1, PB_SKIN, 0);
+    if (alive && (R.dashT > 0 || !(R.inv && (tick & 4))))
+        obj_add(sx, sy, S_SKIN + ship_skin(R.ship) * 4, 1, R.dashT > 0 ? PB_ICE : PB_SKIN, 0);
+    if (alive && R.dashT > 0)
+        obj_add(sx - (R.dashVx * 8 >> 8) + 4, sy - (R.dashVy * 8 >> 8) + 4, S_SPARK, 0, PB_ICE, 0);
+    if (alive && R.grazeFlash > 0)
+        obj_add(pcx - 4 + ((tick & 2) ? 6 : -6), pcy - 4 + ((tick & 1) ? -6 : 6), S_SPARK, 0, PB_ICE, 0);
     if (alive && R.ultT > 0 && R.ship == 1) obj_add(pcx - 32, pcy - 32, S_BIGRING, 3, PB_FX, 0);
     Enemy *bo = &R.en[BOSS_SLOT];
     if (bo->on) {
@@ -2079,7 +2283,7 @@ IWRAM_CODE static void draw_world(void) {
     }
     if (alive) for (int i = 0; i < R.nw; i++) obj_add((R.wx[i] >> 8) - 4, (R.wy[i] >> 8) - 4, S_WING, 0, 0, 0);
     if (alive) { int n = orb_count(); for (int i = 0; i < n; i++) { int ox, oy; orb_pos(i, &ox, &oy); obj_add(ox, oy, S_ORB, 0, 0, 0); } }
-    for (int i = 0; i < MAX_MISS; i++) if (R.miss[i].on) obj_add_rot(R.miss[i].x >> 8, R.miss[i].y >> 8, S_MISSILE, R.miss[i].ang >> 4);
+    for (int i = 0; i < MAX_MISS; i++) if (R.miss[i].on && (R.miss[i].life >= 16 || !(tick & 2))) obj_add_rot(R.miss[i].x >> 8, R.miss[i].y >> 8, S_MISSILE, R.miss[i].ang >> 4);
     for (int i = 0; i < MAX_CRATES; i++) if (R.crates[i].on) obj_add(R.crates[i].x >> 8, R.crates[i].y >> 8, S_CRATE, 1, (tick >> 4) & 1 ? PB_GOLD : 0, 0);
     for (int i = 0; i < MAX_CACHES; i++) if (R.caches[i].on) obj_add(R.caches[i].x >> 8, R.caches[i].y >> 8, (tick >> 3) & 1 ? S_CACHE_B : S_CACHE, 1, PB_CACHE, 0);
     if (R.powerup.on && (R.powerup.t < 480 || (tick & 4))) obj_add(R.powerup.x >> 8, R.powerup.y >> 8, S_POWER + R.powerup.k, 0, PB_RELIC, 0);
@@ -2088,7 +2292,7 @@ IWRAM_CODE static void draw_world(void) {
         if (s->spr == SPR_AIM) obj_add_rot((s->x >> 8) + 4, (s->y >> 8) + 4, S_BULLET, (s->ang + 4) & 0xF8);   // rear shots point along their path
         else obj_add(s->x >> 8, s->y >> 8, s->spr == SPR_LASER ? S_LASER : S_BULLET, 0, 0, 0);
     }
-    for (int i = 0; i < 3; i++) if (R.discs[i].on) obj_add((R.discs[i].x >> 8) - 4, (R.discs[i].y >> 8) - 4, (R.discs[i].spin >> 1) & 1 ? S_DISC1 : S_DISC0, 0, PB_FX, 0);
+    for (int i = 0; i < 3; i++) if (R.discs[i].on) obj_add((R.discs[i].x >> 8) - 4, (R.discs[i].y >> 8) - 4, (R.discs[i].spin >> 1) & 1 ? S_DISC1 : S_DISC0, 0, R.discs[i].charged ? PB_GOLD : PB_FX, 0);
     for (int i = 0; i < MAX_BOLTS; i++) if (R.bolts[i].t) {
         Bolt *b = &R.bolts[i];
         for (int k = 1; k < 4; k++) {
@@ -2115,10 +2319,16 @@ IWRAM_CODE static void draw_world(void) {
     for (int i = 0; i < MAX_BOOMS; i++) if (R.booms[i].on) obj_add(R.booms[i].x, R.booms[i].y, S_BOOM, 1, 0, (R.booms[i].t >> 2) & 1);
     for (int i = 0; i < MAX_BITS; i++) if (R.bits[i].on) obj_add(R.bits[i].x >> 8, R.bits[i].y >> 8, S_SCRAP, 0, 0, 0);
     for (int i = 0; i < MAX_GEMS; i++) if (R.gems[i].on) obj_add(R.gems[i].x >> 8, R.gems[i].y >> 8, S_GEM, 0, R.gems[i].big ? PB_GOLD : 0, 0);
-    // Dart charge lanes: faint while aiming, blinking once locked
+    // Dart landing reticles (while spinning in) and charge lanes (while aiming/locked)
     for (int i = 0; i < BOSS_SLOT; i++) {
         Enemy *e = &R.en[i];
-        if (!e->on || e->type != E_DART || (e->phase != 1 && e->phase != 2)) continue;
+        if (!e->on || e->type != E_DART) continue;
+        if (e->phase == 0) {
+            obj_add(e->hx - 8, e->hy - 8, S_RING + ((tick & 4) ? 5 : 2) * 16, 2, PB_FX, 0);
+            if (tick & 2) obj_add(e->hx + 4, e->hy + 4, S_LANEDOT, 0, 0, 0);
+            continue;
+        }
+        if (e->phase != 1 && e->phase != 2) continue;
         if (e->phase == 1 ? (tick & 3) : (tick & 2)) continue;
         int a = e->rot >> 8, x = ecx(e), y = ecy(e);
         for (int k = 1; k <= 8; k++) obj_add(x + (icos(a) * k * 16 >> 8) - 4, y + (isin(a) * k * 16 >> 8) - 4, S_LANEDOT, 0, 0, 0);
@@ -2176,14 +2386,17 @@ static void draw_hud(void) {
         put_bar(15, 1, 15, bo->hp, R.boss_maxhp, bank, 0);
         if (R.boss_kind == K_DREAD) { b[0] = 'P'; b[1] = (char)('0' + R.boss_ph); b[2] = 0; put_text_ex(12, 1, b, T_FONT_BASE, C_ORANGE); }
     }
-    // bottom line: streak on the left, ultimate on the right
+    // bottom line: streak/flow on the left, dash in the middle, ultimate on the right
     clear_rows(18, 18);
     if (R.streak >= 10) {
-        int m = streak_mul2(); b[0] = 0;
+        int m = streak_mul2(), fl = flow_tier(); b[0] = 0;
         if (m > 2) { str_cat(b, "X"); cat_dec(b, (u32)(m / 2)); if (m & 1) str_cat(b, ".5"); str_cat(b, " "); }
-        str_cat(b, "STREAK "); cat_dec(b, (u32)R.streak);
-        put_text_ex(0, 18, b, T_FONT_BASE, m >= 6 ? C_ORANGE : m > 2 ? C_YELLOW : C_GREY);
+        str_cat(b, fl == 2 ? "HYPR " : fl == 1 ? "FLOW " : "STK "); cat_dec(b, (u32)R.streak);
+        put_text_ex(0, 18, b, T_FONT_BASE, fl == 2 ? C_ORANGE : fl == 1 || m > 2 ? C_YELLOW : C_GREY);
     }
+    if (R.dashT > 0) put_text_ex(14, 18, "DASH!", T_FONT_BASE, C_WHITE);
+    else if (R.dashCd <= 0) put_text_ex(14, 18, "B:DSH", T_FONT_BASE, C_CYAN);
+    else { b[0] = 0; str_cat(b, "DSH "); cat_dec(b, (u32)(R.dashCd + 59) / 60); put_text_ex(14, 18, b, T_FONT_BASE, C_DIM); }
     if (R.ultT > 0) { put_text_ex(21, 18, "ULT", T_FONT_BASE, C_WHITE); put_bar(25, 18, 5, R.ultT, ULTS[R.ship].dur, C_WHITE, 0); }
     else if (R.ult >= 1000) put_text_ex(21, 18, (tick & 16) ? "ULT  A!" : "ULT READY", T_FONT_BASE, C_YELLOW);
     else { put_text_ex(21, 18, "ULT", T_FONT_BASE, C_GREY); put_bar(25, 18, 5, R.ult, 1000, C_CYAN, 0); }
@@ -2225,6 +2438,25 @@ static void draw_overlays(void) {
 
 // ---------------------------------------------------------------- run screens: level up, pause, game over, victory
 static void draw_lpanel(void) { fill_panel(1, 3, 28, 16); }
+static int evo_hint(int id, char *out) {
+    out[0] = 0;
+    if (id >= UP_N) return 0;
+    if (is_weapon(id)) {
+        for (int k = 0; k < 12; k++) if (EVOS[k].base == id) {
+            if (R.evo[k] || !R.L[EVOS[k].pass]) return 0;
+            if (R.L[id] + 1 >= up_max(id) && R.L[EVOS[k].pass] >= 2) { str_cat(out, "EVO READY! (CRATE)"); return C_GOLD; }
+            str_cat(out, "EVO WITH "); str_cat(out, up_name[EVOS[k].pass]); return C_CYAN;
+        }
+        return 0;
+    }
+    int first = -1;
+    for (int k = 0; k < 12; k++) if (EVOS[k].pass == id && R.L[EVOS[k].base] > 0 && !R.evo[k]) {
+        if (R.L[EVOS[k].base] >= up_max(EVOS[k].base) && R.L[id] + 1 >= 2) { str_cat(out, "EVO READY! (CRATE)"); return C_GOLD; }
+        if (first < 0) first = EVOS[k].base;
+    }
+    if (first >= 0) { str_cat(out, "EVOLVES "); str_cat(out, up_name[first]); return C_CYAN; }
+    return 0;
+}
 static void draw_choices(void) {
     char b[28];
     draw_lpanel();
@@ -2255,9 +2487,11 @@ static void draw_choices(void) {
         }
         put_pright(27, y, tag, dim ? C_DIM : tb);
         put_ptext(4, y + 1, d, dim ? C_DIM : id >= RISK ? C_PINK : C_GREY);
+        if (!dim) { char eh[26]; int eb = evo_hint(id, eh); if (eb) put_ptext(4, y + 2, eh, eb); }
     }
     if (lu_mode == 2) {
         b[0] = 0; str_cat(b, "RELICS "); cat_dec(b, (u32)R.nrel); str_cat(b, "/10"); put_ptext(2, 15, b, C_DIM);
+        put_pright(27, 15, "B LEAVE +300", C_GREY);
         return;
     }
     b[0] = 0; str_cat(b, "SEL SKIP"); if (can_skip()) { str_cat(b, "+"); cat_dec(b, (u32)skip_scrap()); }
@@ -2338,6 +2572,19 @@ static void draw_victory(void) {
     put_pcenter(15, "ENDLESS: TOUGHER EVERY MINUTE", C_DIM);
 }
 static void open_victory(void) { state = ST_VICTORY; victory_sel = 0; save_live(1); draw_victory(); }
+static int can_afford_hangar(void) {
+    for (int i = 0; i < META_N; i++) if (sv.rank[i] < meta_max[i] && sv.scrap >= meta_cost[i][sv.rank[i]]) return 1;
+    return 0;
+}
+static void draw_over_btns(void) {
+    int aff = can_afford_hangar();
+    static const char *const OPT[3] = { "RETRY", "HANGAR", "TITLE" };
+    for (int i = 0; i < 3; i++) {
+        int x = 3 + i * 9;
+        put_ptext(x, 17, over_sel == i ? ">" : " ", C_YELLOW);
+        put_ptext(x + 1, 17, i == 1 && aff ? "HANGAR!" : OPT[i], over_sel == i ? C_YELLOW : i == 1 && aff ? C_CYAN : C_WHITE);
+    }
+}
 static void draw_over(void) {
     char b[32];
     clear_rows(0, 19);
@@ -2347,7 +2594,7 @@ static void draw_over(void) {
     put_ptext(3, 4, "TIME", C_GREY); fmt_time(b, secs()); put_pright(26, 4, b, C_YELLOW);
     put_ptext(3, 5, "LEVEL", C_GREY); fmt_dec(b, (u32)R.lv); put_pright(26, 5, b, C_YELLOW);
     put_ptext(3, 6, "SCORE", C_GREY); fmt_num(b, R.score, 7); if (R.new_best) str_cat(b, " BEST!"); put_pright(26, 6, b, R.new_best ? C_ORANGE : C_YELLOW);
-    put_ptext(3, 7, "BEST STREAK", C_GREY); fmt_dec(b, (u32)R.bestStreak); put_pright(26, 7, b, C_YELLOW);
+    put_ptext(3, 7, "BEST STREAK", C_GREY); fmt_dec(b, (u32)R.bestStreak); if (R.graze) { str_cat(b, " GRZ "); cat_dec(b, (u32)R.graze); } put_pright(26, 7, b, C_YELLOW);
     put_ptext(3, 8, "SCRAP EARNED", C_GREY); b[0] = '+'; fmt_dec(b + 1, (u32)R.payout); put_pright(26, 8, b, C_CYAN);
     put_ptext(3, 9, "SCRAP BANK", C_GREY); fmt_dec(b, sv.scrap); put_pright(26, 9, b, C_CYAN);
     // top damage sources
@@ -2365,6 +2612,8 @@ static void draw_over(void) {
     int y = 15;
     if (R.ndone) { b[0] = 0; cat_dec(b, R.ndone); str_cat(b, R.ndone > 1 ? " MISSIONS COMPLETE" : " MISSION COMPLETE"); put_pcenter(y++, b, C_CYAN); }
     for (int i = 0; i < 2 && y < 17; i++) if (over_msg[i][0]) put_pcenter(y++, over_msg[i], C_CYAN);
+    if (y < 17 && can_afford_hangar()) put_pcenter(y++, "HANGAR UPGRADE READY!", C_GOLD);
+    if (!over_delay) draw_over_btns();
 }
 
 // ---------------------------------------------------------------- menus
@@ -2833,7 +3082,9 @@ static void step_levelup(void) {
     if (menu_delay) { menu_delay--; return; }
     if (pressed(KEY_UP)) { cursor = (cursor + nchoice - 1) % nchoice; draw_choices(); sfx_select(); }
     if (pressed(KEY_DOWN)) { cursor = (cursor + 1) % nchoice; draw_choices(); sfx_select(); }
-    if (lu_mode != 2) {
+    if (lu_mode == 2) {
+        if (pressed(KEY_B) || pressed(KEY_SELECT)) { apply_choice(RELIC_SKIP); return; }
+    } else {
         if (pressed(KEY_B)) { reroll(); return; }
         if (pressed(KEY_L)) { if (lu_ban) { lu_ban = 0; sfx_select(); } else if (can_banish()) { lu_ban = 1; sfx_select(); } else sfx_denied(); draw_choices(); return; }
         if (pressed(KEY_SELECT)) { skip_choice(); return; }
@@ -2925,6 +3176,8 @@ int main(void) {
         tick++;
         rand32();
         sfx_budget = 3;
+        if (mis_sfx_cd) mis_sfx_cd--;
+        if (mhit_sfx_cd) mhit_sfx_cd--;
         jingle_tick();
         switch (state) {
         case ST_TITLE:
@@ -2950,8 +3203,16 @@ int main(void) {
         case ST_OVER:
             for (int i = 0; i < MAX_BOOMS; i++) if (R.booms[i].on && --R.booms[i].t == 0) R.booms[i].on = 0;
             if (R.shake) R.shake--;
-            if (over_delay) { if (--over_delay == 0) put_pcenter(17, "PRESS START", C_WHITE); break; }
-            if (pressed(KEY_START) || pressed(KEY_A)) { sfx_select(); open_title(); }
+            if (over_delay) { if (--over_delay == 0) draw_over_btns(); break; }
+            if (pressed(KEY_LEFT))  { over_sel = (over_sel + 2) % 3; sfx_select(); draw_over_btns(); }
+            if (pressed(KEY_RIGHT)) { over_sel = (over_sel + 1) % 3; sfx_select(); draw_over_btns(); }
+            if (pressed(KEY_START) || pressed(KEY_B)) { sfx_select(); open_title(); break; }
+            if (pressed(KEY_A)) {
+                sfx_select();
+                if (over_sel == 0) start_run(R.ship);
+                else if (over_sel == 1) { state = ST_HANGAR; hangar_sel = 0; hangar_sell = 0; reset_arm = 0; toast_t = 0; game_palettes(); set_backdrop(0); draw_hangar(); }
+                else open_title();
+            }
             break;
         }
         int in_run = state == ST_PLAY || state == ST_LEVELUP || state == ST_OVER || state == ST_PAUSE || state == ST_CONFIRM || state == ST_VICTORY;

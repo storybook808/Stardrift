@@ -2,7 +2,7 @@
 
 ![Stardrift: Rogue Run cover art](docs/cover.jpg)
 
-A pixel-art, auto-firing space roguelike. Your ship fires on its own; you steer, collect scrap and XP, pick upgrades, and try to last until the Dreadnought arrives at 6:00, then push on in endless mode.
+A pixel-art, auto-firing space roguelike. Your ship fires on its own; you steer, collect scrap and XP, pick upgrades, and try to last until the Dreadnought arrives at 4:30, then push on in endless mode.
 
 **[Play it in your browser](https://storybook808.github.io/Stardrift/)** (GitHub Pages).
 
@@ -14,8 +14,9 @@ It comes in two editions built from the same design:
 ## Features
 
 - **4 ships** (Stardrift, Warden, Spark, Raven), each with its own starting weapon and stats, plus unlockable skins that fit any hull.
-- **12 weapons and 6 passives**, and 12 evolutions: max a weapon, level its partner passive, and open a supply crate.
-- **Enemies and bosses:** asteroids, splitters, hunting drones, shield drones, chargers and turrets, then the Mothership, the Hive Queen and the final Dreadnought.
+- **12 weapons and 6 passives**, with cross-weapon synergies (Cryo + Chain Zap, Plasma Wake + Missiles, Vortex + Mines/Nova, Orbiters + Razor Disc) and 12 evolutions: max a weapon, get its partner passive to Lv 2+, and open a supply crate.
+- **Active dodging & flow:** a **thruster dash** with brief invulnerability, **near-miss grazing** on bullets and charging Darts to build Ultimate faster, and **Flow** kill streaks that boost fire rate and Ultimate charge.
+- **Enemies, formations and bosses:** asteroids, splitters, hunting drones, shield drones, chargers and turrets, curated mini-wave formations, then the Mothership, the Hive Queen and the final Dreadnought.
 - **Rerolls, banishes and skips** on level-up picks, plus **risk cards** that trade something now for power later or a bigger score multiplier.
 - **Random events** of about 25 seconds, good or bad: Nebula, Ion Storm, Meteor Shower, Solar Wind, Salvage Field and Starfall.
 - **Endless mode** after the Dreadnought: enemy HP, numbers, speed and shot speed keep climbing, with a boss every 1:30.
@@ -44,6 +45,7 @@ The Home Screen app keeps its own storage, separate from Safari, so progress doe
 | Back | Back button | X / Backspace | Right face button |
 | Pause | Pause button | Esc / P | Start |
 | Ultimate | Ultimate button | Q / Shift / L | Top face button / right bumper |
+| Dash | Dash button | Space / X / C | Right/bottom face button / left bumper |
 
 The stick can be set to floating, fixed left, fixed right or off in Settings, and the pause and action buttons can move to either side.
 
@@ -56,7 +58,7 @@ sudo apt install gcc-arm-none-eabi ffmpeg python3
 ./gba/build.sh                 # converts music/*.mp3 to 8-bit PCM, writes gba/Stardrift.gba
 ```
 
-GBA controls: D-pad moves, A selects, B backs out, START pauses, A, L or R fires your ultimate. On level-up, B rerolls, L banishes and SELECT skips.
+GBA controls: D-pad moves, B dashes, A selects / fires your ultimate (L or R also fires ultimate), START pauses. On level-up, B rerolls, L banishes and SELECT skips.
 
 A headless test harness (`gba/test_harness.c`, needs `libmgba-dev`) drives the ROM through menus, weapons, bosses and a full win.
 
