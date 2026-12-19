@@ -18,11 +18,15 @@ async function rangeResponse(req, range) {
     if (!res.ok) return res;
     if (res.ok && sameOrigin(req.url)) (await caches.open(CACHE)).put(req.url, res.clone());
   }
-  const buf = await res.arrayBuffer(), m = /bytes=(\d*)-(\d*)/.exec(range) || [];
-  const start = m[1] ? +m[1] : 0, end = Math.min(m[2] ? +m[2] : buf.byteLength - 1, buf.byteLength - 1);
+  const buf = await res.arrayBuffer(), len = buf.byteLength, m = /bytes=(\d*)-(\d*)/.exec(range) || [];
+  let start = m[1] ? +m[1] : (m[2] ? Math.max(0, len - +m[2]) : 0);
+  let end = m[1] && m[2] ? Math.min(+m[2], len - 1) : len - 1;
+  if (!len || start >= len || start > end) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${len}` } });
+  }
   return new Response(buf.slice(start, end + 1), { status: 206, headers: {
     'Content-Type': res.headers.get('Content-Type') || 'audio/mpeg', 'Accept-Ranges': 'bytes',
-    'Content-Range': `bytes ${start}-${end}/${buf.byteLength}`, 'Content-Length': String(end - start + 1) } });
+    'Content-Range': `bytes ${start}-${end}/${len}`, 'Content-Length': String(end - start + 1) } });
 }
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;

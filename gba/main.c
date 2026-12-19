@@ -736,8 +736,8 @@ static void recover_live(void) {
     if (live.magic != 0x4556494C) return;
     s32 mul = clamp((int)live.mul, 256, 6 * 256);
     u32 pay = payout_for(live.scrap, live.secs, live.bosses, mul);
-    bank_run(live.ship & 3, imin(live.threat, 10), live.won, live.lv, live.secs, live.score, live.kills, live.bosses, live.streak,
-             pay, live.evos, live.dex, live.wk, live.ek);
+    bank_run(live.ship & 3, imin(live.threat, 10), live.won ? 1 : 0, live.lv, live.secs, live.score, live.kills, live.bosses, live.streak,
+             pay, live.evos & 0xFFF, live.dex, live.wk, live.ek);
     write_save();
     save_live(0);
     recovered_payout = pay ? pay : 1;
