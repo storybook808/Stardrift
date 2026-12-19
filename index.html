@@ -37,7 +37,7 @@ body{font:16px/1.5 "Silkscreen",ui-monospace,monospace;display:flex;flex-directi
 <script>
 {
 let W = 320, H = 240;
-const VERSION = 'V42';   // matches sw.js CACHE ('stardrift-v42')
+const VERSION = 'V43';   // matches sw.js CACHE ('stardrift-v43')
 let cachedVer = '';
 if (window.caches && caches.keys) caches.keys().then(ks => {
   const k = ks.filter(x => x.startsWith('stardrift-')).sort().pop();
@@ -2319,8 +2319,8 @@ function step() {
       const L = settingsLayout(), n = SETTING_ROWS.length;
       setSel = menuNav(n + 1, setSel);
       const change = (i, d) => { SETTING_ROWS[i].cycle(d); saveBest(); sfx.select(); };
-      if (setSel < n && hit('l')) change(setSel, -1);
-      if (setSel < n && hit('r')) change(setSel, 1);
+      if (setSel < n && !SETTING_ROWS[setSel].action && !SETTING_ROWS[setSel].danger && hit('l')) change(setSel, -1);
+      if (setSel < n && !SETTING_ROWS[setSel].action && !SETTING_ROWS[setSel].danger && hit('r')) change(setSel, 1);
       if (hit('a')) { if (setSel === n) state = setFrom; else change(setSel, 1); }
       if (hit('b') || hit('start')) state = setFrom;
       for (const p of tapList) {
@@ -3088,6 +3088,31 @@ function unlockEverything() {
   for (const m of META) meta.ranks[m.id] = m.cost.length;
   saveBest(); say('EVERYTHING UNLOCKED'); sfx.mission();
 }
+// Pull the newest version from the server: verify we are online first so offline caches are never wiped,
+// then clear Stardrift's SW/caches (keeping localStorage saves intact) and reload.
+let updatingApp = false;
+async function updateApp() {
+  if (updatingApp) return;
+  updatingApp = true;
+  say('CHECKING FOR UPDATE...', '#6fe3ff');
+  try {
+    const res = await fetch('./index.html?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('offline');
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister()));
+    }
+    if (window.caches && caches.keys) {
+      const ks = await caches.keys();
+      await Promise.all(ks.filter(k => k.startsWith('stardrift-')).map(k => caches.delete(k)));
+    }
+    say('UPDATING...', '#ffd84a');
+    setTimeout(() => location.reload(), 250);
+  } catch (e) {
+    updatingApp = false;
+    say('OFFLINE - TRY WHEN ONLINE', '#ff7090'); sfx.denied();
+  }
+}
 const onOff = k => ({ get: () => settings[k] ? 'ON' : 'OFF', cycle: () => { settings[k] = !settings[k]; } });
 const TOUCH_MODES = ['float', 'left', 'right', 'off'];
 const SETTING_ROWS = [
@@ -3102,6 +3127,8 @@ const SETTING_ROWS = [
   { label: 'DAMAGE NUMBERS', ...onOff('numbers') },
   { label: 'CONTROLLER ICONS', get: () => ({ auto: 'AUTO', xbox: 'XBOX', ps: 'PLAYSTATION', switch: 'SWITCH PRO' })[settings.pad],
     cycle: d => { const o = ['auto', 'xbox', 'ps', 'switch']; settings.pad = o[(o.indexOf(settings.pad) + d + 4) % 4]; } },
+  { label: 'UPDATE APP', action: true, get: () => setFrom === 'title' ? (updatingApp ? 'UPDATING' : 'RELOAD') : 'FROM TITLE ONLY',
+    cycle: () => { if (setFrom === 'title') updateApp(); else sfx.denied(); } },
   { label: 'RESET PROGRESS', danger: true, get: () => setFrom === 'title' ? 'ERASE' : 'FROM TITLE ONLY',
     cycle: () => { if (setFrom === 'title') { resetAsk = 'reset'; resetSel = 0; } else sfx.denied(); } },
 ];
@@ -3135,27 +3162,29 @@ function drawResetAsk() {
   button(btns[1], a.ok, a.col, resetSel === 1);
 }
 function settingsLayout() {
-  const w = Math.min(W - 8, 300), h = 28 + SETTING_ROWS.length * 15 + 6 + 48 + 22;
+  const step = H < 270 ? 13 : 14, rh = step - 2;
+  const w = Math.min(W - 8, 300), h = 24 + SETTING_ROWS.length * step + 6 + 44 + 22;
   const P = center(w, Math.min(h, H - 14));
-  const rows = SETTING_ROWS.map((_, i) => ({ x: P.x + 6, y: P.y + 26 + i * 15, w: P.w - 12, h: 13 }));
+  const rows = SETTING_ROWS.map((_, i) => ({ x: P.x + 6, y: P.y + 22 + i * step, w: P.w - 12, h: rh }));
   const back = { x: P.x + P.w / 2 - 40 | 0, y: P.y + P.h - 20, w: 80, h: 16 };
   return { P, rows, back };
 }
 function drawSettings() {
   const { P, rows, back } = settingsLayout();
   panel(P);
-  text('SETTINGS', P.x + 8, P.y + 7, '#ffd84a', 2);
-  const vl = verLabel(); text(vl, P.x + P.w - 8 - tw(vl), P.y + 10, '#7d88b8');
+  text('SETTINGS', P.x + 8, P.y + 5, '#ffd84a', 2);
+  const vl = verLabel(); text(vl, P.x + P.w - 8 - tw(vl), P.y + 8, '#7d88b8');
   SETTING_ROWS.forEach((row, i) => {
-    const r = rows[i], on = i === setSel, v = row.get();
+    const r = rows[i], on = i === setSel, v = row.get(), ty = r.y + Math.max(1, (r.h - 7) / 2 | 0);
     ctx.fillStyle = on ? '#24306a' : '#1a2350'; ctx.fillRect(r.x, r.y, r.w, r.h);
     if (on) { ctx.strokeStyle = '#ffd84a'; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); }
-    text(row.label, r.x + 5, r.y + 3, row.danger ? '#ff7090' : on ? '#ffd84a' : '#f4f6ff');
-    const shown = row.danger ? v : '< ' + v + ' >';
-    text(shown, r.x + r.w - 5 - tw(shown), r.y + 3, row.danger ? (setFrom === 'title' ? '#ff3b3b' : '#7d88b8') : v === 'OFF' ? '#7d88b8' : '#6fe3ff');
+    text(row.label, r.x + 5, ty, row.danger ? '#ff7090' : row.action ? '#6fe3ff' : on ? '#ffd84a' : '#f4f6ff');
+    const shown = row.danger || row.action ? v : '< ' + v + ' >';
+    const vc = row.danger ? (setFrom === 'title' ? '#ff3b3b' : '#7d88b8') : row.action ? (setFrom === 'title' ? '#ffd84a' : '#7d88b8') : v === 'OFF' ? '#7d88b8' : '#6fe3ff';
+    text(shown, r.x + r.w - 5 - tw(shown), ty, vc);
   });
   // Controls for the device in use (touch shows how touch works instead)
-  let y = rows[rows.length - 1].y + 19;
+  let y = rows[rows.length - 1].y + rows[0].h + 5;
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   const head = inputMode === 'pad' ? 'CONTROLLER: ' + ({ xbox: 'XBOX', ps: 'PLAYSTATION', switch: 'SWITCH PRO' })[padKind()]
     : inputMode === 'kb' ? 'KEYBOARD' : 'TOUCH';
@@ -3615,7 +3644,7 @@ startMusic();   // some browsers allow music straight away; the rest start on th
 
 // Offline support when installed from your own server (ignored where not allowed)
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+  try { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); } catch (e) {}
 }
 }
 </script>

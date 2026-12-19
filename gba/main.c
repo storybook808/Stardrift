@@ -65,7 +65,7 @@
 #define SB_FAR 30
 #define SB_NEAR 31
 #define SB_HUD 29
-#define VERSION "V42"
+#define VERSION "V43"
 #define W 240
 #define H 160
 

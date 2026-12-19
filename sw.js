@@ -1,6 +1,7 @@
-// Cache-first service worker so Stardrift works offline once installed.
+// Network-first for HTML (so Home Screen PWAs pull updates automatically when online),
+// cache-first for music/fonts/icons so Stardrift works offline once installed.
 // GitHub Pages shares one origin across a user's sites, so only Stardrift's own caches are ever deleted.
-const CACHE = 'stardrift-v42';
+const CACHE = 'stardrift-v43';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fonts/silkscreen-latin.woff2',
   './music/flight-deck-protocol.mp3', './music/sector-seven-breach.mp3', './music/hyper-drive-engagement.mp3',
   './music/vector-escape.mp3', './music/iron-orbit-clash.mp3'];
@@ -32,6 +33,17 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const range = e.request.headers.get('range');
   if (range && sameOrigin(e.request.url)) { e.respondWith(rangeResponse(e.request, range)); return; }
+  const u = new URL(e.request.url);
+  const isDoc = e.request.mode === 'navigate' || (sameOrigin(e.request.url) && (u.pathname.endsWith('/') || u.pathname.endsWith('/index.html')));
+  if (isDoc) {
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(res => {
+      if (res.ok && res.status === 200 && sameOrigin(e.request.url)) {
+        const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy));
+      }
+      return res;
+    }).catch(() => caches.match(e.request).then(hit => hit || caches.match('./index.html') || caches.match('./'))));
+    return;
+  }
   e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
     if (res.ok && res.status === 200 && sameOrigin(e.request.url)) {
       const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy));
